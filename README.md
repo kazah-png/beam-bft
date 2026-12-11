@@ -20,6 +20,8 @@ consensus or database libraries**.
   BFT protocol onto it (peers exchange signed envelopes applied on `drain/1`).
 - **Deterministic Chaos Simulator** — asymmetric partitions, packet drops,
   reordering, and Byzantine equivocation, all seed-reproducible.
+- **Deterministic benchmark** — `mix beam_bft.benchmark` reports heights/
+  ops/latency/throughput and detected equivocation across fault scenarios.
 - **Linearizability Verifier** — Wing & Gong / Knossos-style checker proving
   zero split-brain under `write`/`read`/`cas` concurrency.
 
@@ -35,6 +37,7 @@ mix compile --warnings-as-errors       # clean compile
 mix format --check-formatted           # formatting gate
 mix test                               # full deterministic chaos + verifier suite
 mix beam_bft.demo                     # live round trace, equivocation, linearizability
+mix beam_bft.benchmark                # deterministic convergence benchmark
 mix run -e "BeamBft.demo()"            # ... or through the public API
 ```
 

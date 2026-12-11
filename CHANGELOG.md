@@ -12,6 +12,13 @@ All notable changes to BEAM-BFT are documented here.
 - CRC32 write-ahead log, deterministic KV/CAS state machine.
 - OTP supervision tree, `DynamicSupervisor`, `Registry`.
 
+## [0.1.4] - 2026
+### Added
+- `BeamBft.Benchmark`: deterministic convergence benchmark (`mix beam_bft.benchmark`)
+  reporting heights committed, operations, latency (rounds per height), throughput
+  (operations per round) and detected equivocation evidence across honest and
+  Byzantine-fault (equivocation) scenarios.
+
 ## [0.1.3] - 2026
 ### Added
 - `BeamBft.Network.TCPTransport`: real TCP transport for live clusters.
