@@ -45,4 +45,11 @@ defmodule BeamBft.BenchmarkTest do
     assert length(rows) == length(BeamBft.Benchmark.scenarios())
     assert Enum.all?(rows, &(&1.heights_committed == &1.heights))
   end
+
+  test "pure Engine and real-TCP TCPCluster converge to identical committed state" do
+    m = BeamBft.Benchmark.compare_engine_tcp(4, 3, 2)
+    assert m.identical_logs
+    assert m.engine_heights == 3
+    assert m.tcp_heights == 3
+  end
 end

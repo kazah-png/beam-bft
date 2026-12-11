@@ -86,7 +86,7 @@ defmodule BeamBft.Consensus.TCPValidator do
   def handle_call(:drain, _from, state) do
     # The peer's frame may not have been delivered by the async read loop yet, so
     # poll briefly until envelopes arrive (bounded by a timeout).
-    deadline = System.monotonic_time(:millisecond) + 500
+    deadline = System.monotonic_time(:millisecond) + 1000
     {:reply, :ok, %{state | vstate: drain(state.vstate, state.transport, deadline)}}
   end
 

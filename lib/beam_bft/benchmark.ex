@@ -12,7 +12,7 @@ defmodule BeamBft.Benchmark do
   than a flaky integration test.
   """
 
-  alias BeamBft.Consensus.{Block, Engine}
+  alias BeamBft.Consensus.{Block, Engine, TCPCluster, Validator}
   alias BeamBft.Network.ChaosRouter
 
   @doc """
@@ -103,6 +103,28 @@ defmodule BeamBft.Benchmark do
     rows = Enum.map(scenarios(), fn s -> benchmark(s) |> Map.put(:label, s[:label]) end)
     print_table(rows)
     rows
+  end
+
+  @doc """
+  Cross-checks that the pure deterministic `Engine` and the real-TCP `TCPCluster`
+  converge to the **identical** committed log for the same honest workload.
+  """
+  @spec compare_engine_tcp(pos_integer(), pos_integer(), pos_integer()) :: map()
+  def compare_engine_tcp(n \\ 4, heights \\ 3, per_height \\ 2) do
+    workload = mempool(heights, per_height)
+
+    engine = Engine.run(n: n, mempool: workload, router: ChaosRouter.new(%{seed: 0}))
+    engine_log = Validator.committed_log(engine.validators[0])
+
+    tcp = TCPCluster.run(n, workload)
+
+    %{
+      n: n,
+      heights: heights,
+      engine_heights: length(engine_log),
+      tcp_heights: length(tcp.log),
+      identical_logs: engine_log == tcp.log
+    }
   end
 
   # -- Internals -------------------------------------------------------------

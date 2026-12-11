@@ -12,6 +12,13 @@ All notable changes to BEAM-BFT are documented here.
 - CRC32 write-ahead log, deterministic KV/CAS state machine.
 - OTP supervision tree, `DynamicSupervisor`, `Registry`.
 
+## [0.1.8] - 2026
+### Added
+- `Benchmark.compare_engine_tcp/3`: cross-checks that the pure deterministic
+  `Engine` and the real-TCP `TCPCluster` converge to the identical committed log.
+- `TCPCluster` robustness: a lone emitter no longer drains a pointless timeout,
+  and the `TCPValidator` drain margin is raised (stable under load).
+
 ## [0.1.7] - 2026
 ### Added
 - `DeltaCRDT.LWWMap`: a compositional map over `LWWRegister` per key (per-key

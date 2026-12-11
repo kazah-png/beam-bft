@@ -100,6 +100,9 @@ defmodule BeamBft.Consensus.TCPCluster do
   defp phase(by_id, {from, envelope}), do: phase(by_id, [{from, envelope}])
 
   defp phase(by_id, msgs) do
+    emitters = msgs |> Enum.map(&elem(&1, 0)) |> MapSet.new()
+    single_emitter = MapSet.size(emitters) == 1
+
     Enum.each(msgs, fn {from_id, envelope} ->
       emitter = by_id[from_id]
       TCPValidator.apply_local(emitter, envelope)
@@ -109,7 +112,15 @@ defmodule BeamBft.Consensus.TCPCluster do
       end)
     end)
 
-    Enum.each(by_id, fn {_id, node} -> TCPValidator.drain(node) end)
+    Enum.each(by_id, fn {id, node} ->
+      # A lone emitter received nothing over TCP this phase, so skip its drain
+      # (avoids a pointless timeout); multi-emitter phases deliver to everyone.
+      if single_emitter and MapSet.member?(emitters, id) do
+        :ok
+      else
+        TCPValidator.drain(node)
+      end
+    end)
   end
 
   # -- Commit detection ------------------------------------------------------
