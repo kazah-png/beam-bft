@@ -363,7 +363,16 @@ defmodule BeamBft.Consensus.Validator do
   """
   @spec recover(t(), [Block.Block.t()]) :: t()
   def recover(%__MODULE__{} = s, blocks) do
-    Enum.reduce(blocks, s, fn block, acc -> apply_commit(acc, block, length(acc.log) + 1) end)
+    # Rebuild without re-appending to the WAL (the blocks already live there),
+    # then restore the persistence path so the recovered node keeps writing.
+    wal_path = s.wal_path
+
+    recovered =
+      Enum.reduce(blocks, %{s | wal_path: nil}, fn block, acc ->
+        apply_commit(acc, block, length(acc.log) + 1)
+      end)
+
+    %{recovered | wal_path: wal_path}
   end
 
   @doc """

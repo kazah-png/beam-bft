@@ -18,6 +18,9 @@ All notable changes to BEAM-BFT are documented here.
   backed by the causal `DotContext`, with join-semilattice verification.
 - Crash recovery: `Validator.recover/2` and `Validator.recover_from_wal/1`
   deterministically rebuild the replicated state machine from the CRC32 WAL.
+- OTP cluster durability: validators started with a `wal_dir` persist every
+  committed block to per-node CRC32 WALs and automatically recover committed
+  state on restart.
 
 ## [0.1.1] - 2026
 ### Added

@@ -11,7 +11,8 @@ consensus or database libraries**.
 - **Delta-State CRDTs** — Add-Wins OR-Set, PN-Counter, LWW-Register and
   MV-Register, all with a causal `DotContext`, for conflict-free edge reads.
 - **Crash recovery** — replay the CRC32 write-ahead log to rebuild committed
-  state deterministically.
+  state deterministically (the OTP cluster persists per-node WALs via `wal_dir`
+  and auto-recovers on restart).
 - **Deterministic Chaos Simulator** — asymmetric partitions, packet drops,
   reordering, and Byzantine equivocation, all seed-reproducible.
 - **Linearizability Verifier** — Wing & Gong / Knossos-style checker proving

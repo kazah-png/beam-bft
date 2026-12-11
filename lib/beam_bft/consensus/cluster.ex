@@ -20,7 +20,7 @@ defmodule BeamBft.Consensus.Cluster do
   @registry BeamBft.Registry
   @sup BeamBft.ValidatorSupervisor
 
-  defstruct n: 4, nodes: %{}, router: nil, byzantine: [], max_rounds: 4
+  defstruct n: 4, nodes: %{}, router: nil, byzantine: [], max_rounds: 4, wal_dir: nil
 
   # -- Client API ------------------------------------------------------------
 
@@ -48,18 +48,19 @@ defmodule BeamBft.Consensus.Cluster do
     {:ok,
      %__MODULE__{
        n: Keyword.get(opts, :n, 4),
-       router: Keyword.get(opts, :router, ChaosRouter.new(%{}))
+       router: Keyword.get(opts, :router, ChaosRouter.new(%{})),
+       wal_dir: Keyword.get(opts, :wal_dir)
      }}
   end
 
   @impl true
   def handle_call({:build, mempool}, _from, state) do
-    nodes = start_validators(state.n, mempool)
+    nodes = start_validators(state.n, mempool, state.wal_dir)
     {:reply, :ok, %{state | nodes: nodes}}
   end
 
   def handle_call({:run, mempool}, _from, state) do
-    nodes = start_validators(state.n, mempool)
+    nodes = start_validators(state.n, mempool, state.wal_dir)
     state = %{state | nodes: nodes}
 
     seed_clock = total_txs(mempool)
@@ -79,17 +80,25 @@ defmodule BeamBft.Consensus.Cluster do
 
   # -- Bootstrapping ---------------------------------------------------------
 
-  defp start_validators(n, mempool) do
+  defp start_validators(n, mempool, wal_dir) do
     keys = for i <- 0..(n - 1), do: {i, Auth.keypair()}
     validators = Map.new(keys, fn {i, k} -> {i, %{pubkey: k.public, name: "validator-#{i}"}} end)
 
     Enum.reduce(keys, %{}, fn {i, k}, acc ->
-      init_state = Validator.new_node(i, n, validators, k.secret, mempool)
+      init_state =
+        Validator.new_node(i, n, validators, k.secret, mempool,
+          wal_path: wal_path_for(wal_dir, i)
+        )
+        |> Validator.recover_from_wal()
+
       {:ok, pid} = DynamicSupervisor.start_child(@sup, {ValidatorServer, {init_state}})
       Registry.register(@registry, validator_key(i), pid)
       Map.put(acc, i, pid)
     end)
   end
+
+  defp wal_path_for(nil, _i), do: nil
+  defp wal_path_for(dir, i), do: Path.join(dir, "node-#{i}.wal")
 
   defp validator_key(i), do: {:beam_bft, :validator, i}
 

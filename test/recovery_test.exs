@@ -8,6 +8,7 @@ defmodule BeamBft.Consensus.RecoveryTest do
   alias BeamBft.Consensus.{Block, Engine, Validator, WAL}
   alias BeamBft.Crypto.Auth
   alias BeamBft.Network.ChaosRouter
+  alias BeamBft.State.KVMachine
   alias BeamBft.TestSupport
 
   setup do
@@ -72,4 +73,33 @@ defmodule BeamBft.Consensus.RecoveryTest do
   end
 
   defp strip_end(history), do: Enum.map(history, &Map.delete(&1, :end))
+
+  test "OTP cluster persists committed blocks to per-node WALs and a node recovers" do
+    dir =
+      Path.join(System.tmp_dir!(), "beam_bft_cluster_wal_#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+
+    cluster = BeamBft.start_cluster(4, wal_dir: dir)
+    result = BeamBft.run_cluster(cluster, TestSupport.mempool(3))
+    assert length(result.log) == 3
+
+    # Every participant durable-wrote its own CRC32 WAL.
+    for i <- 0..3 do
+      path = Path.join(dir, "node-#{i}.wal")
+      assert File.exists?(path)
+      {:ok, entries} = WAL.read(path)
+      assert length(entries) == 3
+    end
+
+    # A fresh node rebuilt from a participant's WAL reproduces the committed KV
+    # exactly as reported by the live cluster.
+    blocks = WAL.read(Path.join(dir, "node-0.wal")) |> elem(1) |> Enum.map(&Block.deserialize/1)
+    recovered = fresh_node(Path.join(dir, "node-0.wal")) |> Validator.recover_from_wal()
+
+    assert recovered.log == blocks
+    assert KVMachine.get(recovered.kv, "key1") == BeamBft.query_state(cluster, 0, "key1")
+    assert KVMachine.get(recovered.kv, "counter") == BeamBft.query_state(cluster, 0, "counter")
+  end
 end
