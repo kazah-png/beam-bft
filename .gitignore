@@ -1,0 +1,13 @@
+# Build artifacts
+/_build/
+/cover/
+/deps/
+/doc/
+/.fetch
+erl_crash.dump
+*.ez
+beam_bft-*.tar
+# WAL / runtime
+/snapshots/
+/tmp/
+!/.github/

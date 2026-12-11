@@ -1,0 +1,132 @@
+# BEAM-BFT
+
+**Byzantine Fault-Tolerant Consensus & Deterministic Chaos Verifier** on the Erlang
+virtual machine — a self-contained BFT State Machine Replication engine and
+Delta-State CRDT store written in **Elixir / OTP**, with **zero external
+consensus or database libraries**.
+
+- **BFT Consensus** — full 3-phase Tendermint/PBFT-style protocol with
+  `N = 3f + 1` validators tolerating up to `f` arbitrary Byzantine nodes
+  (equivocating proposals, double votes, dropped messages).
+- **Delta-State CRDTs** — Add-Wins OR-Set and PN-Counter with causal `DotContext`
+  for conflict-free edge reads.
+- **Deterministic Chaos Simulator** — asymmetric partitions, packet drops,
+  reordering, and Byzantine equivocation, all seed-reproducible.
+- **Linearizability Verifier** — Wing & Gong / Knossos-style checker proving
+  zero split-brain under `write`/`read`/`cas` concurrency.
+
+Everything builds on the Erlang/OTP built-ins (`:crypto`, `:rand`,
+`GenServer`, `DynamicSupervisor`, `Registry`). No Hex dependencies.
+
+---
+
+## Quick start
+
+```bash
+mix compile --warnings-as-errors       # clean compile
+mix format --check-formatted           # formatting gate
+mix test                               # full deterministic chaos + verifier suite
+mix run -e "BeamBft.demo()"            # live round trace, equivocation, linearizability
+```
+
+## The safety core — quorum intersection
+
+With `N = 3f + 1` validators the protocol requires **any** decisive vote to gather
+a quorum of
+
+```
+q(N) = floor(2N / 3) + 1 = 2f + 1
+```
+
+The decisive fact that makes BFT consensus safe, proved in
+[docs/CONSENSUS_SAFETY.md](docs/CONSENSUS_SAFETY.md), is that any two quorums
+`Q_1` and `Q_2` necessarily intersect:
+
+```
+|Q_1 ∩ Q_2| ≥ |Q_1| + |Q_2| − N = 2(2f+1) − (3f+1) = f + 1 ≥ 1
+```
+
+Because at most `f` of the `2f + 1` members of a quorum are Byzantine, the
+intersection always contains an **honest** validator. Since an honest validator
+signs at most one message per `(height, round)` and signatures are
+cryptographically unforgeable, **at most one block can ever be committed at a
+given height** — no two honest validators can split into conflicting views.
+
+### Validator state machine
+
+```
+      ┌─────────────────────────────────────────────────────────────┐
+      │                        Validator (OTP GenServer)             │
+      │                                                              │
+      │  ┌──────────┐   propose   ┌─────────┐  +2/3 prevotes  ┌────┐ │
+      │  │ :new_height │──────────▶│ :propose │──(polka)──────▶│:prevote│
+      │  └────▲─────┘             └─────────┘                  └─────┘
+      │       │                     │  2f+1 prevotes               │  precommit
+      │       │                     ▼                              ▼
+      │       │                 lock value ───────────────▶  ┌──────────┐
+      │       │                                                  │ :precommit │
+      │       │ commit (+2/3 precommits, WAL, SMR)               └─────┬────┘
+      │       └───────────────────────────────────────────────────────┘
+      └─────────────────────────────────────────────────────────────────┘
+         proposer(h, r) = (h + r) mod N      q(N) = floor(2N/3) + 1
+```
+
+Proposer selection is round-robin `proposer(h, r) = (h + r) mod N`; rounds time
+out with **exponential escalation** so liveness resumes when a partition heals.
+
+## Project layout
+
+```
+beam-bft/
+├── lib/beam_bft.ex                     # Public API + demo
+├── lib/beam_bft/application.ex         # OTP supervision (DynamicSupervisor, Registry)
+├── lib/beam_bft/crypto/auth.ex         # Ed25519 signing, Merkle hashing (:crypto)
+├── lib/beam_bft/consensus/
+│   ├── block.ex                        # Block, Transaction, Proposal, Prevote, Precommit
+│   ├── quorum.ex                       # 2f+1 quorum certs & equivocation detection
+│   ├── wal.ex                          # CRC32 write-ahead log
+│   ├── validator.ex                    # pure BFT state machine (locking rules)
+│   ├── validator_server.ex             # OTP GenServer host for a validator
+│   ├── engine.ex                       # deterministic discrete-event driver
+│   └── cluster.ex                      # live OTP cluster coordinator
+├── lib/beam_bft/state/
+│   ├── kv_machine.ex                   # deterministic replicated KV + CAS
+│   └── delta_crdt.ex                   # AWORSet & PN-Counter (causal DotContext)
+├── lib/beam_bft/network/
+│   ├── transport.ex                    # transport behaviour
+│   └── chaos_router.ex                 # seedable partition/drop/reorder/equivocation
+├── lib/beam_bft/verifier/linearizability.ex
+├── test/
+│   ├── crdt_semilattice_test.exs       # commutativity/associativity/idempotency
+│   ├── bft_consensus_test.exs          # 4-node (f=1) & 7-node (f=2) equivocation
+│   └── chaos_linearizability_test.exs  # 20-client concurrency under partitions
+└── docs/
+    ├── CONSENSUS_SAFETY.md             # formal safety proof (quorum intersection)
+    └── CHAOS_TESTING.md                # simulator & linearizability verification
+```
+
+## Verification highlights
+
+- **500 randomized causal histories** prove each CRDT `join/2` is a
+  join-semilattice (commutative, associative, idempotent).
+- **`N=4` (f=1)** and **`N=7` (f=2)** clusters each tolerate an equivocating
+  Byzantine proposer: all honest validators commit the *identical* block
+  hash-sequence and `state_root`.
+- **20 concurrent clients** run `write`/`read`/`cas`/`increment` while the
+  `ChaosRouter` partitions and heals the cluster; `Linearizability.check/2`
+  returns `:ok` (no stale reads or lost updates). A crafted stale-read history is
+  correctly rejected, proving the checker can also *detect* split-brain.
+
+## Running & demo
+
+```bash
+mix run -e "BeamBft.demo()"
+```
+
+The demo boots a 4-validator cluster with one equivocating Byzantine proposer
+under a chaotic router, prints the committed consensus rounds, the detected
+equivocation evidence, and the linearizability verdict.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

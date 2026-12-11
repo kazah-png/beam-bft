@@ -1,0 +1,220 @@
+defmodule BeamBft.State.DeltaCRDT do
+  @moduledoc """
+  Convergence-friendly conflict-free replicated data types (CRDTs) with a
+  causal `DotContext`.
+
+  The module implements two delta-state CRDTs whose `join/2` operator is a true
+  join-semilattice meet, i.e. it satisfies for every state `A, B, C`:
+
+      # Commutativity
+      join(A, B) === join(B, A)
+      # Associativity
+      join(join(A, B), C) === join(A, join(B, C))
+      # Idempotency
+      join(A, A) === A
+
+  These laws (checked algebraically over 500 randomized causal histories in
+  `test/crdt_semilattice_test.exs`) are what allow replicas to merge in any order
+  and converge to a unique least-upper-bound state, which is the foundation for
+  conflict-free edge reads alongside the linearizable consensus path.
+  """
+
+  defmodule DotContext do
+    @moduledoc """
+    A causal context: a version vector plus a full 'dot cloud'.
+
+      * version vector `vclock: %{replica => seq}` — the highest contiguous event
+        observed per replica;
+      * cloud: a set of all observed dots `{replica, seq}` — the causal history.
+
+    Joining two contexts merges both components (per-replica max for the vector,
+    set union for the cloud), which is itself a join-semilattice.
+    """
+    @type dot :: {term(), pos_integer()}
+    @type t :: %__MODULE__{vclock: %{term() => pos_integer()}, cloud: MapSet.t()}
+
+    @enforce_keys [:vclock, :cloud]
+    defstruct vclock: %{}, cloud: MapSet.new()
+
+    def new, do: %__MODULE__{vclock: %{}, cloud: MapSet.new()}
+
+    @doc "Fires the next event dot for `replica`."
+    @spec next_dot(t(), term()) :: {dot(), t()}
+    def next_dot(%__MODULE__{vclock: vv} = ctx, replica) do
+      seq = Map.get(vv, replica, 0) + 1
+      dot = {replica, seq}
+      {dot, %{ctx | vclock: Map.put(vv, replica, seq), cloud: MapSet.put(ctx.cloud, dot)}}
+    end
+
+    @spec add_dot(t(), dot()) :: t()
+    def add_dot(%__MODULE__{vclock: vv, cloud: cloud}, {replica, seq} = dot) do
+      vv = Map.update(vv, replica, seq, &max(&1, seq))
+      %__MODULE__{vclock: vv, cloud: MapSet.put(cloud, dot)}
+    end
+
+    @spec join(t(), t()) :: t()
+    def join(%__MODULE__{vclock: a, cloud: ac}, %__MODULE__{vclock: b, cloud: bc}) do
+      %__MODULE__{
+        vclock: merge_max(a, b),
+        cloud: MapSet.union(ac, bc)
+      }
+    end
+
+    defp merge_max(a, b) do
+      Map.keys(a)
+      |> Enum.concat(Map.keys(b))
+      |> Enum.uniq()
+      |> Map.new(&{&1, max(Map.get(a, &1, 0), Map.get(b, &1, 0))})
+    end
+  end
+
+  defmodule AWORSet do
+    @moduledoc """
+    Add-Wins Observed-Remove Set.
+
+    State: per-element maps of add-dots (`adds`) and removal-tombstones
+    (`removes`). An element is present iff it has at least one add-dot that is
+    not tombstoned. A remove only tombstones dots already observed locally, so a
+    *concurrent* add (whose dot appears in neither context) always wins — hence
+    'add-wins'. This resolves concurrent add/remove anomalies without timestamps.
+    """
+    alias BeamBft.State.DeltaCRDT
+    alias BeamBft.State.DeltaCRDT.DotContext
+
+    @type t :: %__MODULE__{
+            ctx: DotContext.t(),
+            adds: %{term() => MapSet.t()},
+            removes: %{term() => MapSet.t()}
+          }
+
+    @enforce_keys [:ctx, :adds, :removes]
+    defstruct ctx: DotContext.new(), adds: %{}, removes: %{}
+
+    @spec new() :: t()
+    def new, do: %__MODULE__{ctx: DotContext.new(), adds: %{}, removes: %{}}
+
+    @doc "Adds `element` as new from `replica` (fresh dot)."
+    @spec add(t(), term(), term()) :: t()
+    def add(%__MODULE__{} = set, replica, element) do
+      {dot, ctx} = DotContext.next_dot(set.ctx, replica)
+      adds = Map.update(set.adds, element, MapSet.new([dot]), &MapSet.put(&1, dot))
+      %__MODULE__{set | ctx: ctx, adds: adds}
+    end
+
+    @doc "Observed-remove: tombstones all locally observed dots for `element`."
+    @spec remove(t(), term()) :: t()
+    def remove(%__MODULE__{} = set, element) do
+      observed = Map.get(set.adds, element, MapSet.new())
+      removes = Map.update(set.removes, element, observed, &MapSet.union(&1, observed))
+      %__MODULE__{set | removes: removes}
+    end
+
+    @spec member?(t(), term()) :: boolean()
+    def member?(%__MODULE__{} = set, element) do
+      live(set, element) |> MapSet.size() > 0
+    end
+
+    @spec elements(t()) :: MapSet.t()
+    def elements(%__MODULE__{} = set) do
+      set.adds
+      |> Map.keys()
+      |> MapSet.new()
+      |> MapSet.filter(&(live(set, &1) |> MapSet.size() > 0))
+    end
+
+    @doc "Live (non-tombstoned) dots for an element."
+    @spec live(t(), term()) :: MapSet.t()
+    def live(%__MODULE__{adds: adds, removes: removes}, element) do
+      MapSet.difference(
+        Map.get(adds, element, MapSet.new()),
+        Map.get(removes, element, MapSet.new())
+      )
+    end
+
+    @spec join(t(), t()) :: t()
+    def join(%__MODULE__{} = a, %__MODULE__{} = b) do
+      %__MODULE__{
+        ctx: DotContext.join(a.ctx, b.ctx),
+        adds: DeltaCRDT.union_maps(a.adds, b.adds),
+        removes: DeltaCRDT.union_maps(a.removes, b.removes)
+      }
+    end
+  end
+
+  defmodule PNCounter do
+    @moduledoc """
+    Positive-Negative counter: a grow-only counter pair `(p, n)` whose value is
+    `sum(p) - sum(n)`. Concurrent increments on *distinct* replicas sum cleanly
+    because each replica only ever mutates its own bucket; the join merges
+    per-replica buckets by their maximum (monotonic per replica).
+    """
+    alias BeamBft.State.DeltaCRDT
+    alias BeamBft.State.DeltaCRDT.DotContext
+
+    @type t :: %__MODULE__{
+            ctx: DotContext.t(),
+            p: %{term() => integer()},
+            n: %{term() => integer()}
+          }
+
+    @enforce_keys [:ctx, :p, :n]
+    defstruct ctx: DotContext.new(), p: %{}, n: %{}
+
+    @spec new() :: t()
+    def new, do: %__MODULE__{ctx: DotContext.new(), p: %{}, n: %{}}
+
+    @spec increment(t(), term()) :: t()
+    def increment(%__MODULE__{} = c, replica), do: bump(c, :p, replica, +1)
+
+    @spec decrement(t(), term()) :: t()
+    def decrement(%__MODULE__{} = c, replica), do: bump(c, :n, replica, +1)
+
+    defp bump(%__MODULE__{} = c, kind, replica, delta) do
+      {_dot, ctx} = DotContext.next_dot(c.ctx, replica)
+      current = Map.get(c, kind)
+      bucket = Map.update(current, replica, delta, &(&1 + delta))
+
+      c
+      |> Map.put(:ctx, ctx)
+      |> Map.put(kind, bucket)
+    end
+
+    @spec value(t()) :: integer()
+    def value(%__MODULE__{p: p, n: n}),
+      do: Map.values(p) |> Enum.sum() |> Kernel.-(Enum.sum(Map.values(n)))
+
+    @spec join(t(), t()) :: t()
+    def join(%__MODULE__{} = a, %__MODULE__{} = b) do
+      %__MODULE__{
+        ctx: DotContext.join(a.ctx, b.ctx),
+        p: DeltaCRDT.merge_max(a.p, b.p),
+        n: DeltaCRDT.merge_max(a.n, b.n)
+      }
+    end
+  end
+
+  @doc "Joins two CRDT values of the same kind."
+  @spec join(
+          DotContext.t() | AWORSet.t() | PNCounter.t(),
+          DotContext.t() | AWORSet.t() | PNCounter.t()
+        ) :: term()
+  def join(%DotContext{} = a, %DotContext{} = b), do: DotContext.join(a, b)
+  def join(%AWORSet{} = a, %AWORSet{} = b), do: AWORSet.join(a, b)
+  def join(%PNCounter{} = a, %PNCounter{} = b), do: PNCounter.join(a, b)
+
+  @doc "Applies a delta into a base state (equivalent to a join)."
+  @spec apply_delta(term(), term()) :: term()
+  def apply_delta(base, delta), do: join(base, delta)
+
+  def union_maps(a, b) do
+    Enum.reduce(Map.keys(a) ++ Map.keys(b), %{}, fn k, acc ->
+      Map.put(acc, k, MapSet.union(Map.get(a, k, MapSet.new()), Map.get(b, k, MapSet.new())))
+    end)
+  end
+
+  def merge_max(a, b) do
+    Enum.reduce(Map.keys(a) ++ Map.keys(b), %{}, fn k, acc ->
+      Map.put(acc, k, max(Map.get(a, k, 0), Map.get(b, k, 0)))
+    end)
+  end
+end

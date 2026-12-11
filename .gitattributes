@@ -1,0 +1,4 @@
+# Normalise line endings to LF across the repository.
+* text=auto eol=lf
+*.ex eol=lf
+*.exs eol=lf
