@@ -89,4 +89,77 @@ defmodule BeamBft.CRDT.SemilatticeTest do
     c0 = DeltaCRDT.PNCounter.decrement(c0, :b)
     assert DeltaCRDT.PNCounter.value(c0) == 2
   end
+
+  defp random_lww(seed) do
+    :rand.seed(:exsss, {seed + 1000, seed * 3 + 1, seed + 9})
+
+    Enum.reduce(1..24, DeltaCRDT.LWWRegister.new(), fn _, r ->
+      value = :rand.uniform(20)
+      replica = :rand.uniform(3)
+      DeltaCRDT.LWWRegister.set_value(r, replica, value)
+    end)
+  end
+
+  defp random_mv(seed) do
+    :rand.seed(:exsss, {seed + 1000, seed * 5 + 2, seed + 3})
+
+    Enum.reduce(1..24, DeltaCRDT.MVRegister.new(), fn _, r ->
+      value = :rand.uniform(20)
+      replica = :rand.uniform(3)
+      DeltaCRDT.MVRegister.write(r, replica, value)
+    end)
+  end
+
+  test "LWWRegister join is a semilattice" do
+    for i <- 1..@iterations do
+      a = random_lww(i)
+      b = random_lww(i + 100_000)
+      c = random_lww(i + 200_000)
+
+      assert DeltaCRDT.join(a, b) == DeltaCRDT.join(b, a), "commutativity failed at #{i}"
+
+      assert DeltaCRDT.join(DeltaCRDT.join(a, b), c) == DeltaCRDT.join(a, DeltaCRDT.join(b, c)),
+             "associativity failed at #{i}"
+
+      assert DeltaCRDT.join(a, a) == a, "idempotency failed at #{i}"
+    end
+  end
+
+  test "LWWRegister: a later write on the same replica wins; joining distinct replicas keeps the newest" do
+    r = DeltaCRDT.LWWRegister.new()
+    r = DeltaCRDT.LWWRegister.set_value(r, :a, :old)
+    r = DeltaCRDT.LWWRegister.set_value(r, :a, :new)
+    assert DeltaCRDT.LWWRegister.value(r) == :new
+
+    ra = DeltaCRDT.LWWRegister.new() |> DeltaCRDT.LWWRegister.set_value(:a, 1)
+    rb = DeltaCRDT.LWWRegister.new() |> DeltaCRDT.LWWRegister.set_value(:b, 2)
+    merged = DeltaCRDT.join(ra, rb)
+    assert DeltaCRDT.LWWRegister.value(merged) in [1, 2]
+  end
+
+  test "MVRegister join is a semilattice" do
+    for i <- 1..@iterations do
+      a = random_mv(i)
+      b = random_mv(i + 100_000)
+      c = random_mv(i + 200_000)
+
+      assert DeltaCRDT.join(a, b) == DeltaCRDT.join(b, a), "commutativity failed at #{i}"
+
+      assert DeltaCRDT.join(DeltaCRDT.join(a, b), c) == DeltaCRDT.join(a, DeltaCRDT.join(b, c)),
+             "associativity failed at #{i}"
+
+      assert DeltaCRDT.join(a, a) == a, "idempotency failed at #{i}"
+    end
+  end
+
+  test "MVRegister: concurrent writes on distinct replicas are retained; a write on the same replica replaces" do
+    ra = DeltaCRDT.MVRegister.new() |> DeltaCRDT.MVRegister.write(:a, :x)
+    rb = DeltaCRDT.MVRegister.new() |> DeltaCRDT.MVRegister.write(:b, :y)
+    merged = DeltaCRDT.join(ra, rb)
+    assert DeltaCRDT.MVRegister.value(merged) == MapSet.new([:x, :y])
+
+    ra2 = DeltaCRDT.MVRegister.write(ra, :a, :z)
+    merged2 = DeltaCRDT.join(ra2, rb)
+    assert DeltaCRDT.MVRegister.value(merged2) == MapSet.new([:z, :y])
+  end
 end

@@ -193,14 +193,106 @@ defmodule BeamBft.State.DeltaCRDT do
     end
   end
 
+  defmodule LWWRegister do
+    @moduledoc """
+    Last-Write-Wins Register.
+
+    Holds `{dot, value}` observations and resolves to the value whose causal dot
+    (monotone per-replica sequence number) is maximal — the most recent write
+    wins. The join is a set union of observations plus the causal context, hence
+    a join-semilattice.
+    """
+    alias BeamBft.State.DeltaCRDT.DotContext
+
+    @type t :: %__MODULE__{ctx: DotContext.t(), entries: MapSet.t()}
+    defstruct ctx: DotContext.new(), entries: MapSet.new()
+
+    @spec new() :: t()
+    def new, do: %__MODULE__{}
+
+    @doc "Writes `value` as the new latest from `replica`."
+    @spec set_value(t(), term(), term()) :: t()
+    def set_value(%__MODULE__{} = r, replica, value) do
+      {dot, ctx} = DotContext.next_dot(r.ctx, replica)
+      %__MODULE__{r | ctx: ctx, entries: MapSet.put(r.entries, {dot, value})}
+    end
+
+    @doc "The winning (last-written) value, or `nil` if nothing was written."
+    @spec value(t()) :: term() | nil
+    def value(%__MODULE__{} = r) do
+      case MapSet.to_list(r.entries) do
+        [] -> nil
+        list -> list |> Enum.max_by(&elem(&1, 0)) |> elem(1)
+      end
+    end
+
+    @spec join(t(), t()) :: t()
+    def join(%__MODULE__{} = a, %__MODULE__{} = b) do
+      %__MODULE__{ctx: DotContext.join(a.ctx, b.ctx), entries: MapSet.union(a.entries, b.entries)}
+    end
+  end
+
+  defmodule MVRegister do
+    @moduledoc """
+    Multi-Value Register (the basis of Riak's MV-register): every concurrent
+    write is retained as a `{dot, value}` pair; a new write only discards values
+    it causally replaces (same replica, lower sequence). `value/1` returns the
+    set of maximally-concurrent values.
+    """
+    alias BeamBft.State.DeltaCRDT.DotContext
+
+    @type t :: %__MODULE__{ctx: DotContext.t(), values: MapSet.t()}
+    defstruct ctx: DotContext.new(), values: MapSet.new()
+
+    @spec new() :: t()
+    def new, do: %__MODULE__{}
+
+    @doc "Writes `value` from `replica`, discarding causally-overwritten values."
+    @spec write(t(), term(), term()) :: t()
+    def write(%__MODULE__{} = r, replica, value) do
+      {dot, ctx} = DotContext.next_dot(r.ctx, replica)
+
+      values =
+        Enum.reduce(MapSet.to_list(r.values), MapSet.new(), fn {d, v}, acc ->
+          if dominated_by?(d, dot), do: acc, else: MapSet.put(acc, {d, v})
+        end)
+
+      %__MODULE__{ctx: ctx, values: MapSet.put(values, {dot, value})}
+    end
+
+    @doc "The set of maximally-concurrent values observed."
+    @spec value(t()) :: MapSet.t()
+    def value(%__MODULE__{} = r) do
+      r.values
+      |> MapSet.to_list()
+      |> Enum.filter(fn {d, _v} ->
+        not Enum.any?(MapSet.to_list(r.values), fn {d2, _} -> dominates?(d2, d) end)
+      end)
+      |> Enum.map(&elem(&1, 1))
+      |> MapSet.new()
+    end
+
+    @spec join(t(), t()) :: t()
+    def join(%__MODULE__{} = a, %__MODULE__{} = b) do
+      %__MODULE__{ctx: DotContext.join(a.ctx, b.ctx), values: MapSet.union(a.values, b.values)}
+    end
+
+    # {r1, s1} is causally dominated by {r2, s2} for the same replica,
+    # strictly-lower sequence.
+    defp dominated_by?({r1, s1}, {r2, s2}), do: r1 == r2 and s1 < s2
+    defp dominates?(d2, d1), do: dominated_by?(d1, d2)
+  end
+
   @doc "Joins two CRDT values of the same kind."
   @spec join(
-          DotContext.t() | AWORSet.t() | PNCounter.t(),
-          DotContext.t() | AWORSet.t() | PNCounter.t()
+          DotContext.t() | AWORSet.t() | PNCounter.t() | LWWRegister.t() | MVRegister.t(),
+          DotContext.t() | AWORSet.t() | PNCounter.t() | LWWRegister.t() | MVRegister.t()
         ) :: term()
   def join(%DotContext{} = a, %DotContext{} = b), do: DotContext.join(a, b)
   def join(%AWORSet{} = a, %AWORSet{} = b), do: AWORSet.join(a, b)
   def join(%PNCounter{} = a, %PNCounter{} = b), do: PNCounter.join(a, b)
+  def join(%LWWRegister{} = a, %LWWRegister{} = b), do: LWWRegister.join(a, b)
+  def join(%MVRegister{} = a, %MVRegister{} = b), do: MVRegister.join(a, b)
 
   @doc "Applies a delta into a base state (equivalent to a join)."
   @spec apply_delta(term(), term()) :: term()

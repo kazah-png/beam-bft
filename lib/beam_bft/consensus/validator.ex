@@ -357,6 +357,32 @@ defmodule BeamBft.Consensus.Validator do
   @spec history(t()) :: list()
   def history(%__MODULE__{} = s), do: s.history
 
+  @doc """
+  Crash recovery: deterministically reapplies an already-committed block list to
+  rebuild the replicated state machine, log and height after a crash.
+  """
+  @spec recover(t(), [Block.Block.t()]) :: t()
+  def recover(%__MODULE__{} = s, blocks) do
+    Enum.reduce(blocks, s, fn block, acc -> apply_commit(acc, block, length(acc.log) + 1) end)
+  end
+
+  @doc """
+  Recovers state from the CRC32-verified write-ahead log. A node without a
+  `wal_path` is returned unchanged; a truncated/corrupt WAL tail is discarded.
+  """
+  @spec recover_from_wal(t()) :: t()
+  def recover_from_wal(%__MODULE__{wal_path: nil} = s), do: s
+
+  def recover_from_wal(%__MODULE__{wal_path: path} = s) do
+    blocks =
+      case WAL.read(path) do
+        {:ok, entries} -> Enum.map(entries, &Block.deserialize/1)
+        {:truncated, entries, _} -> Enum.map(entries, &Block.deserialize/1)
+      end
+
+    recover(s, blocks)
+  end
+
   # ---------------------------------------------------------------------------
   # Internal helpers
   # ---------------------------------------------------------------------------

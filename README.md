@@ -8,8 +8,10 @@ consensus or database libraries**.
 - **BFT Consensus** — full 3-phase Tendermint/PBFT-style protocol with
   `N = 3f + 1` validators tolerating up to `f` arbitrary Byzantine nodes
   (equivocating proposals, double votes, dropped messages).
-- **Delta-State CRDTs** — Add-Wins OR-Set and PN-Counter with causal `DotContext`
-  for conflict-free edge reads.
+- **Delta-State CRDTs** — Add-Wins OR-Set, PN-Counter, LWW-Register and
+  MV-Register, all with a causal `DotContext`, for conflict-free edge reads.
+- **Crash recovery** — replay the CRC32 write-ahead log to rebuild committed
+  state deterministically.
 - **Deterministic Chaos Simulator** — asymmetric partitions, packet drops,
   reordering, and Byzantine equivocation, all seed-reproducible.
 - **Linearizability Verifier** — Wing & Gong / Knossos-style checker proving

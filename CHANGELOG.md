@@ -12,6 +12,13 @@ All notable changes to BEAM-BFT are documented here.
 - CRC32 write-ahead log, deterministic KV/CAS state machine.
 - OTP supervision tree, `DynamicSupervisor`, `Registry`.
 
+## [0.1.2] - 2026
+### Added
+- `LWWRegister` (Last-Write-Wins) and `MVRegister` (Multi-Value) CRDTs,
+  backed by the causal `DotContext`, with join-semilattice verification.
+- Crash recovery: `Validator.recover/2` and `Validator.recover_from_wal/1`
+  deterministically rebuild the replicated state machine from the CRC32 WAL.
+
 ## [0.1.1] - 2026
 ### Added
 - Published on GitHub (`kazah-png/beam-bft`).
