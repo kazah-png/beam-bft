@@ -1,0 +1,24 @@
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="BEAM-BFT logo">
+  <rect x="8" y="8" width="496" height="496" rx="96" fill="#0B1520"/>
+
+  <!-- quorum ring: the three edges that close the 2f+1 quorum -->
+  <line x1="256" y1="104" x2="150" y2="292" stroke="#2E7CF6" stroke-width="13" stroke-linecap="round"/>
+  <line x1="150" y1="292" x2="362" y2="292" stroke="#2E7CF6" stroke-width="13" stroke-linecap="round"/>
+  <line x1="362" y1="292" x2="256" y2="104" stroke="#2E7CF6" stroke-width="13" stroke-linecap="round"/>
+
+  <!-- spokes toward the shared honest-intersection point -->
+  <line x1="256" y1="104" x2="256" y2="248" stroke="#38BDF8" stroke-width="6" opacity="0.7" stroke-dasharray="4 16" stroke-linecap="round"/>
+  <line x1="150" y1="292" x2="256" y2="248" stroke="#38BDF8" stroke-width="6" opacity="0.7" stroke-dasharray="4 16" stroke-linecap="round"/>
+  <line x1="362" y1="292" x2="256" y2="248" stroke="#38BDF8" stroke-width="6" opacity="0.7" stroke-dasharray="4 16" stroke-linecap="round"/>
+
+  <!-- validator nodes (3f + 1 → three shown, one honest guarantee) -->
+  <circle cx="256" cy="104" r="28" fill="#1C3F66" stroke="#38BDF8" stroke-width="9"/>
+  <circle cx="150" cy="292" r="28" fill="#1C3F66" stroke="#38BDF8" stroke-width="9"/>
+  <circle cx="362" cy="292" r="28" fill="#1C3F66" stroke="#38BDF8" stroke-width="9"/>
+
+  <!-- quorum intersection point: |Q1 ∩ Q2| ≥ f + 1 -->
+  <circle cx="256" cy="234" r="22" fill="#22D3EE" stroke="#0B1520" stroke-width="5"/>
+
+  <text x="256" y="416" text-anchor="middle" font-family="Verdana, Helvetica, Arial, sans-serif" font-size="58" font-weight="bold" fill="#FFFFFF" letter-spacing="2">BEAM-BFT</text>
+  <text x="256" y="460" text-anchor="middle" font-family="Verdana, Helvetica, Arial, sans-serif" font-size="25" fill="#7DD3FC" letter-spacing="6">BFT · N = 3f + 1</text>
+</svg>

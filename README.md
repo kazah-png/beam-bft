@@ -1,5 +1,7 @@
 # BEAM-BFT
 
+![BEAM-BFT logo](assets/beam_bft_logo.svg)
+
 **Byzantine Fault-Tolerant Consensus & Deterministic Chaos Verifier** on the Erlang
 virtual machine — a self-contained BFT State Machine Replication engine and
 Delta-State CRDT store written in **Elixir / OTP**, with **zero external
