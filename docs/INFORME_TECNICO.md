@@ -1,0 +1,174 @@
+# BEAM-BFT — Informe Técnico (español)
+
+Estado: **v0.1.3** · Repositorio: `github.com/kazah-png/beam-bft` ·
+Comunidad objetivo: equipos de sistemas distribuidos e I+D en Elixir/Erlang.
+
+Motores: **Erlang/OTP 29 · Elixir 1.20.5**, **cero dependencias externas** de
+consenso o bases de datos (todo sobre `:crypto`, `:rand`, `GenServer`,
+`DynamicSupervisor`, `Registry`, `:gen_tcp`).
+
+---
+
+## 1. Resumen
+
+`BEAM-BFT` es un motor **autocontenido** de replicación de máquina de estados a
+prueba de fallos bizantinos (BFT) y una tienda de CRDT por estado delta, escrito
+desde cero en Elixir/OTP. Combina:
+
+1. Consenso BFT tipo **Tendermint / PBFT** en tres fases, tolerante hasta
+   `f` nodos bizantinos con `N = 3f + 1`.
+2. **CRDTs** de estado delta (join-semilattice) para lecturas de borde sin
+   conflicto.
+3. Un **simulador de caos determinista** (particiones asimétricas, pérdidas,
+   reordenamiento, equivocación bizantina).
+4. Un **verificador de linearizabilidad** automático (Wing & Gong / Knossos).
+5. **Durabilidad** mediante write-ahead log con checksum CRC32 y recuperación
+   ante crash.
+6. Un **transporte TCP real** para despliegue en red.
+
+Todas las garantías de seguridad y convergencia se verifican con una suite
+ExUnit determinista de **35 pruebas** (todas verdes).
+
+---
+
+## 2. Arquitectura
+
+```
+lib/beam_bft.ex                      API pública + demo (mix beam_bft.demo)
+lib/beam_bft/application.ex          Árbol OTP (DynamicSupervisor, Registry)
+lib/beam_bft/crypto/auth.ex          Ed25519 (:crypto), SHA-256, raíces Merkle
+lib/beam_bft/consensus/
+  block.ex                           Block, Transaction, Proposal, Prevote, Precommit...
+  quorum.ex                          Certificados 2f+1 y detección de equivocación
+  wal.ex                             Write-ahead log con CRC32
+  validator.ex                       Máquina de estados BFT pura (reglas de bloqueo)
+  validator_server.ex                Host OTP GenServer de un validador
+  engine.ex                          Conducción determinista (eventos discretos)
+  cluster.ex                         Coordinador de clúster OTP (con wal_dir)
+lib/beam_bft/state/
+  kv_machine.ex                      KV + CAS replicado y determinista
+  delta_crdt.ex                      AWORSet, PN-Counter, LWW, MV (DotContext causal)
+lib/beam_bft/network/
+  transport.ex                       Comportamiento Transporte
+  chaos_router.ex                    Simulador de caos sembrable
+  tcp_transport.ex                   Transporte TCP real (tramas con longitud)
+lib/beam_bft/verifier/linearizability.ex  Verificador Wing & Gong / Knossos
+test/                                35 pruebas ExUnit deterministas
+docs/                                 CONSENSUS_SAFETY.md, CHAOS_TESTING.md, éste
+```
+
+**Dos motores comparten una sola verdad:**
+
+- La máquina de estados `Validator` es **función pura** (estado inmutable). Se
+  ejecuta (a) dentro de procesos `GenServer` en el clúster OTP y (b) en el
+  simulador determinista `Engine + ChaosRouter`. Así, la misma lógica es
+  reproducible *bit a bit* bajo caos y, a la vez, desplegable en OTP real.
+
+---
+
+## 3. Garantía de seguridad — intersección de quorums
+
+Sea `N = 3f + 1`. Toda votación decisiva exige un quórum de
+
+```
+q(N) = ⟦ 2N/3 ⟧ + 1 = 2f + 1
+```
+
+**Teorema (intersección).** Dos quórum válidos `Q₁, Q₂ ⊆ V`, con
+`|Q₁| = |Q₂| = 2f + 1` sobre `|V| = 3f + 1`, se intersecan en al menos `f + 1`
+validadores:
+
+```
+|Q₁ ∩ Q₂| ≥ |Q₁| + |Q₂| − N
+           = (2f + 1) + (2f + 1) − (3f + 1)
+           = f + 1 ≥ 1
+```
+
+Como un quórum de `2f + 1` tiene a lo sumo `f` miembros bizantinos, la
+intersección contiene al menos `f + 1 ≥ 1` **validadores honestos**.
+
+**Corolario (una sola cadena).** Un validador honesto firma a lo sumo un
+mensaje por `(altura, ronda)`, y su firma es criptográficamente infalsificable.
+Por tanto dos bloques distintos no pueden reunir `2f + 1` precompromisos en la
+misma altura: **a lo sumo un bloque se compromete por altura** ⇒ no hay
+bifurcación (split-brain) entre validadores honestos.
+
+Las reglas de bloqueo (`lockedValue` / `validValue`) de `Validator` extienden
+esta propiedad entre rondas de la misma altura. Véase `docs/CONSENSUS_SAFETY.md`.
+
+---
+
+## 4. CRDTs de estado delta (join-semilattice)
+
+`join/2` es un join-semilattice: conmutativo, asociativo e idempotente. La suite
+lo comprueba sobre **500 historias causales aleatorizadas** por CRDT.
+
+| CRDT | Descripción | Regla de resolución |
+|---|---|---|
+| `AWORSet` | Observed-Remove add-wins | Un add concurrente gana al remove concurrente (dot en la nube del contexto) |
+| `PNCounter` | Contador positivo-negativo | `Σ p − Σ n`; merge por máximo por réplica |
+| `LWWRegister` | Última escritura gana | Valor cuyo `dot` causal es máximo |
+| `MVRegister` | Multi-valor | Conserva escrituras concurrentes; resuelve al conjunto de valores máximos |
+
+La `DotContext` (vector de versiones + nube de dots) da el orden causal y hace
+que el merge converja al mínimo común superior independientemente del orden.
+
+---
+
+## 5. Determinismo, caos y linearizabilidad
+
+- **Caos reproducibile**: `ChaosRouter` deriva cada decisión de entrega de
+  `(seed, from, to, fase)`. Partitions, pérdidas y reordenamiento son funciones
+  puras de la semilla. La equivocación bizantina se modela enviando dos bloques
+  en conflicto firmados por el mismo proponente.
+- **Verificador de linearizabilidad** (Knossos / Wing & Gong): dado un historial
+  de operaciones concurrentes (`write`/`read`/`cas`/`increment`), busca por
+  backtracking con memoización una ordenación secuencial que:
+  1. respete el orden parcial de tiempo real (`end(a) < start(b)` ⇒ `a` antes),
+  2. respete el orden FIFO por cliente,
+  3. reproduzca con el modelo secuencial (KV) todos los resultados observados.
+  Si existe, el historial es **linearizable** ⇒ no hay lecturas obsoletas ni
+  actualizaciones perdidas (ausencia de split-brain). Además, el verificador
+  **detecta** historias no linearizables (control negativo incluido).
+
+---
+
+## 6. Durabilidad y transporte
+
+- **WAL crash-safe**: cada bloque comprometido se registra antes de avanzar de
+  altura, con CRC32 por registro; ante cola rasgada/corrupta se trunca y se
+  reconstruye el prefijo válido.
+- **Recuperación**: `Validator.recover/2` y `recover_from_wal/1` reconstruyen
+  log, KV y `state_root` de forma determinista. El clúster OTP acepta `wal_dir`
+  y escribe `node-<i>.wal` por validador, recobrándose al reiniciar.
+- **Transporte TCP**: `TCPTransport` serializa envelopes y los envía como tramas
+  con longitud (`gen_tcp packet: 4`); `deliver/2`, `broadcast/2`, orden estricto
+  y puerto efímero. Es la vía de despliegue en red real (la ruta determinista
+  sigue siendo el modelo de referencia).
+
+---
+
+## 7. Cómo ejecutar y verificar
+
+```bash
+mix deps.get                     # sin dependencias externas
+mix compile --warnings-as-errors
+mix format --check-formatted
+mix test                         # 35 pruebas deterministas (todas verdes)
+mix beam_bft.demo                # demo end-to-end: rondas, equivocación, linearizable
+```
+
+### Resumen de verificación
+
+| Foco | Suite | Resultado |
+|---|---|---|
+| Álgebra CRDT (4 CRDTs × 500 historias) | `crdt_semilattice_test.exs` | verde |
+| Consenso BFT `N=4 (f=1)` y `N=7 (f=2)` con equivocación | `bft_consensus_test.exs` | verde |
+| Caos + linearizabilidad (20 clientes, partición/pérdida) | `chaos_linearizability_test.exs` | verde |
+| WAL crash-safe y recuperación | `wal_test.exs`, `recovery_test.exs` | verde |
+| Cripto/quorum (firmas forjadas, certificados cortos) | `crypto_quorum_test.exs` | verde |
+| Transporte TCP round-trip / broadcast / orden | `tcp_transport_test.exs` | verde |
+
+---
+*Informe generado para documentación del proyecto. Detalles formales en
+`docs/CONSENSUS_SAFETY.md` y `docs/CHAOS_TESTING.md`.*

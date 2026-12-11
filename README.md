@@ -136,6 +136,11 @@ equivocation evidence, and the linearizability verdict.
 
 Run it with either `mix beam_bft.demo` or `mix run -e "BeamBft.demo()"`.
 
+## Documentación en español
+
+Informe técnico completo (arquitectura, prueba de seguridad por intersección de
+quorums, CRDTs, caos, linearizabilidad): [docs/INFORME_TECNICO.md](docs/INFORME_TECNICO.md).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
