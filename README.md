@@ -11,8 +11,8 @@ consensus or database libraries**.
   `N = 3f + 1` validators tolerating up to `f` arbitrary Byzantine nodes
   (equivocating proposals, double votes, dropped messages).
 - **Delta-State CRDTs** — Add-Wins OR-Set, PN-Counter, G-Counter, EW-Set,
-  LWW-Register and MV-Register, all verified as join-semilattices, for
-  conflict-free edge reads.
+  LWW-Register, MV-Register and LWW-Map, all verified as join-semilattices,
+  for conflict-free edge reads.
 - **Crash recovery** — replay the CRC32 write-ahead log to rebuild committed
   state deterministically (the OTP cluster persists per-node WALs via `wal_dir`
   and auto-recovers on restart).

@@ -345,6 +345,59 @@ defmodule BeamBft.State.DeltaCRDT do
     defp dominates?(d2, d1), do: dominated_by?(d1, d2)
   end
 
+  defmodule LWWMap do
+    @moduledoc """
+    A compositional CRDT: a map from keys to `LWWRegister` values. Each key is an
+    independent last-write-wins register, so the join runs per-key (a
+    join-semilattice, since each `LWWRegister` is one). Useful for conflict-free
+    edge reads of a record by field.
+    """
+    alias BeamBft.State.DeltaCRDT
+
+    @type t :: %__MODULE__{registers: %{term() => DeltaCRDT.LWWRegister.t()}}
+    defstruct registers: %{}
+
+    @spec new() :: t()
+    def new, do: %__MODULE__{}
+
+    @doc "Writes `value` to `key` as the latest write from `replica`."
+    @spec set(t(), term(), term(), term()) :: t()
+    def set(%__MODULE__{} = m, key, replica, value) do
+      reg = Map.get(m.registers, key, DeltaCRDT.LWWRegister.new())
+      reg = DeltaCRDT.LWWRegister.set_value(reg, replica, value)
+      %__MODULE__{m | registers: Map.put(m.registers, key, reg)}
+    end
+
+    @doc "Returns the resolved value for `key`, or `nil` if absent."
+    @spec get(t(), term()) :: term() | nil
+    def get(%__MODULE__{} = m, key) do
+      case Map.get(m.registers, key) do
+        nil -> nil
+        reg -> DeltaCRDT.LWWRegister.value(reg)
+      end
+    end
+
+    @doc "The resolved record: `%{key => value}`."
+    @spec value(t()) :: map()
+    def value(%__MODULE__{} = m) do
+      Map.new(m.registers, fn {key, reg} -> {key, DeltaCRDT.LWWRegister.value(reg)} end)
+    end
+
+    @spec join(t(), t()) :: t()
+    def join(%__MODULE__{} = a, %__MODULE__{} = b) do
+      keys = (Map.keys(a.registers) ++ Map.keys(b.registers)) |> Enum.uniq()
+
+      registers =
+        Map.new(keys, fn key ->
+          ra = Map.get(a.registers, key, DeltaCRDT.LWWRegister.new())
+          rb = Map.get(b.registers, key, DeltaCRDT.LWWRegister.new())
+          {key, DeltaCRDT.LWWRegister.join(ra, rb)}
+        end)
+
+      %__MODULE__{registers: registers}
+    end
+  end
+
   @doc "Joins two CRDT values of the same kind."
   @spec join(
           DotContext.t()
@@ -353,7 +406,8 @@ defmodule BeamBft.State.DeltaCRDT do
           | GCounter.t()
           | EWSet.t()
           | LWWRegister.t()
-          | MVRegister.t(),
+          | MVRegister.t()
+          | LWWMap.t(),
           DotContext.t()
           | AWORSet.t()
           | PNCounter.t()
@@ -361,6 +415,7 @@ defmodule BeamBft.State.DeltaCRDT do
           | EWSet.t()
           | LWWRegister.t()
           | MVRegister.t()
+          | LWWMap.t()
         ) :: term()
   def join(%DotContext{} = a, %DotContext{} = b), do: DotContext.join(a, b)
   def join(%AWORSet{} = a, %AWORSet{} = b), do: AWORSet.join(a, b)
@@ -369,6 +424,7 @@ defmodule BeamBft.State.DeltaCRDT do
   def join(%EWSet{} = a, %EWSet{} = b), do: EWSet.join(a, b)
   def join(%LWWRegister{} = a, %LWWRegister{} = b), do: LWWRegister.join(a, b)
   def join(%MVRegister{} = a, %MVRegister{} = b), do: MVRegister.join(a, b)
+  def join(%LWWMap{} = a, %LWWMap{} = b), do: LWWMap.join(a, b)
 
   @doc "Applies a delta into a base state (equivalent to a join)."
   @spec apply_delta(term(), term()) :: term()

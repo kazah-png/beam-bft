@@ -235,4 +235,48 @@ defmodule BeamBft.CRDT.SemilatticeTest do
     s3 = DeltaCRDT.EWSet.add(s2, :x)
     assert DeltaCRDT.EWSet.member?(s3, :x)
   end
+
+  defp random_lwwmap(seed) do
+    :rand.seed(:exsss, {seed + 7000, seed * 23 + 7, seed + 17})
+
+    Enum.reduce(1..24, DeltaCRDT.LWWMap.new(), fn _, m ->
+      key = :rand.uniform(3)
+      replica = :rand.uniform(3)
+      value = :rand.uniform(50)
+      DeltaCRDT.LWWMap.set(m, key, replica, value)
+    end)
+  end
+
+  test "LWWMap join is a semilattice" do
+    for i <- 1..@iterations do
+      a = random_lwwmap(i)
+      b = random_lwwmap(i + 100_000)
+      c = random_lwwmap(i + 200_000)
+
+      assert DeltaCRDT.join(a, b) == DeltaCRDT.join(b, a), "commutativity failed at #{i}"
+
+      assert DeltaCRDT.join(DeltaCRDT.join(a, b), c) == DeltaCRDT.join(a, DeltaCRDT.join(b, c)),
+             "associativity failed at #{i}"
+
+      assert DeltaCRDT.join(a, a) == a, "idempotency failed at #{i}"
+    end
+  end
+
+  test "LWWMap merges per-key last-write-wins and independent keys" do
+    a =
+      DeltaCRDT.LWWMap.new()
+      |> DeltaCRDT.LWWMap.set(:name, :a, "alice")
+      |> DeltaCRDT.LWWMap.set(:age, :a, 30)
+
+    b =
+      DeltaCRDT.LWWMap.new()
+      |> DeltaCRDT.LWWMap.set(:name, :b, "bob")
+      |> DeltaCRDT.LWWMap.set(:score, :b, 10)
+
+    merged = DeltaCRDT.join(a, b)
+
+    assert DeltaCRDT.LWWMap.get(merged, :name) in ["alice", "bob"]
+    assert DeltaCRDT.LWWMap.get(merged, :age) == 30
+    assert DeltaCRDT.LWWMap.get(merged, :score) == 10
+  end
 end

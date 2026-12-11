@@ -12,6 +12,12 @@ All notable changes to BEAM-BFT are documented here.
 - CRC32 write-ahead log, deterministic KV/CAS state machine.
 - OTP supervision tree, `DynamicSupervisor`, `Registry`.
 
+## [0.1.7] - 2026
+### Added
+- `DeltaCRDT.LWWMap`: a compositional map over `LWWRegister` per key (per-key
+  last-write-wins; merges independent keys), verified as a join-semilattice over
+  500 randomized histories plus per-key semantics.
+
 ## [0.1.6] - 2026
 ### Added
 - `BeamBft.Consensus.TCPCluster`: orchestrates **full three-phase consensus over
