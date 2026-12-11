@@ -12,6 +12,13 @@ All notable changes to BEAM-BFT are documented here.
 - CRC32 write-ahead log, deterministic KV/CAS state machine.
 - OTP supervision tree, `DynamicSupervisor`, `Registry`.
 
+## [0.1.3] - 2026
+### Added
+- `BeamBft.Network.TCPTransport`: real TCP transport for live clusters.
+  Consensus envelopes are length-prefixed frames over `gen_tcp`; supports
+  `deliver/2`, `broadcast/2` and deterministic localhost round-trip tests.
+  Complements (and is cross-checked against) the deterministic `ChaosRouter`.
+
 ## [0.1.2] - 2026
 ### Added
 - `LWWRegister` (Last-Write-Wins) and `MVRegister` (Multi-Value) CRDTs,

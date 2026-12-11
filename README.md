@@ -13,6 +13,8 @@ consensus or database libraries**.
 - **Crash recovery** — replay the CRC32 write-ahead log to rebuild committed
   state deterministically (the OTP cluster persists per-node WALs via `wal_dir`
   and auto-recovers on restart).
+- **Real TCP transport** — `BeamBft.Network.TCPTransport` carries consensus
+  envelopes as length-prefixed frames over `gen_tcp` for live clusters.
 - **Deterministic Chaos Simulator** — asymmetric partitions, packet drops,
   reordering, and Byzantine equivocation, all seed-reproducible.
 - **Linearizability Verifier** — Wing & Gong / Knossos-style checker proving
@@ -98,7 +100,8 @@ beam-bft/
 │   └── delta_crdt.ex                   # AWORSet & PN-Counter (causal DotContext)
 ├── lib/beam_bft/network/
 │   ├── transport.ex                    # transport behaviour
-│   └── chaos_router.ex                 # seedable partition/drop/reorder/equivocation
+│   ├── chaos_router.ex                 # seedable partition/drop/reorder/equivocation
+│   └── tcp_transport.ex               # real TCP transport (length-prefixed frames)
 ├── lib/beam_bft/verifier/linearizability.ex
 ├── test/
 │   ├── crdt_semilattice_test.exs       # commutativity/associativity/idempotency
