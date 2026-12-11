@@ -12,6 +12,12 @@ All notable changes to BEAM-BFT are documented here.
 - CRC32 write-ahead log, deterministic KV/CAS state machine.
 - OTP supervision tree, `DynamicSupervisor`, `Registry`.
 
+## [0.1.5] - 2026
+### Added
+- More delta-state CRDTs: `GCounter` (grow-only counter) and `EWSet`
+  (observed-remove set), each verified as a join-semilattice over 500 randomized
+  histories plus value and add/remove semantics.
+
 ## [0.1.4] - 2026
 ### Added
 - `BeamBft.Benchmark`: deterministic convergence benchmark (`mix beam_bft.benchmark`)

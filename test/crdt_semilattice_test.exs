@@ -162,4 +162,77 @@ defmodule BeamBft.CRDT.SemilatticeTest do
     merged2 = DeltaCRDT.join(ra2, rb)
     assert DeltaCRDT.MVRegister.value(merged2) == MapSet.new([:z, :y])
   end
+
+  defp random_gcounter(seed) do
+    :rand.seed(:exsss, {seed + 5000, seed * 17 + 3, seed + 11})
+
+    Enum.reduce(1..30, DeltaCRDT.GCounter.new(), fn _, g ->
+      DeltaCRDT.GCounter.increment(g, :rand.uniform(3))
+    end)
+  end
+
+  defp random_ewset(seed) do
+    :rand.seed(:exsss, {seed + 6000, seed * 19 + 5, seed + 13})
+
+    Enum.reduce(1..40, DeltaCRDT.EWSet.new(), fn _, s ->
+      element = :rand.uniform(6)
+
+      if :rand.uniform(2) == 1,
+        do: DeltaCRDT.EWSet.add(s, element),
+        else: DeltaCRDT.EWSet.remove(s, element)
+    end)
+  end
+
+  test "GCounter join is a semilattice" do
+    for i <- 1..@iterations do
+      a = random_gcounter(i)
+      b = random_gcounter(i + 100_000)
+      c = random_gcounter(i + 200_000)
+
+      assert DeltaCRDT.join(a, b) == DeltaCRDT.join(b, a), "commutativity failed at #{i}"
+
+      assert DeltaCRDT.join(DeltaCRDT.join(a, b), c) == DeltaCRDT.join(a, DeltaCRDT.join(b, c)),
+             "associativity failed at #{i}"
+
+      assert DeltaCRDT.join(a, a) == a, "idempotency failed at #{i}"
+    end
+  end
+
+  test "EWSet join is a semilattice" do
+    for i <- 1..@iterations do
+      a = random_ewset(i)
+      b = random_ewset(i + 100_000)
+      c = random_ewset(i + 200_000)
+
+      assert DeltaCRDT.join(a, b) == DeltaCRDT.join(b, a), "commutativity failed at #{i}"
+
+      assert DeltaCRDT.join(DeltaCRDT.join(a, b), c) == DeltaCRDT.join(a, DeltaCRDT.join(b, c)),
+             "associativity failed at #{i}"
+
+      assert DeltaCRDT.join(a, a) == a, "idempotency failed at #{i}"
+    end
+  end
+
+  test "GCounter value sums concurrent increments across replicas" do
+    a =
+      DeltaCRDT.GCounter.new()
+      |> DeltaCRDT.GCounter.increment(:a)
+      |> DeltaCRDT.GCounter.increment(:a)
+
+    b = DeltaCRDT.GCounter.new() |> DeltaCRDT.GCounter.increment(:b)
+    merged = DeltaCRDT.join(a, b)
+    assert DeltaCRDT.GCounter.value(merged) == 3
+  end
+
+  test "EWSet add re-marks an element after a remove" do
+    s = DeltaCRDT.EWSet.new()
+    s = DeltaCRDT.EWSet.add(s, :x)
+    assert DeltaCRDT.EWSet.member?(s, :x)
+
+    s2 = DeltaCRDT.EWSet.remove(s, :x)
+    refute DeltaCRDT.EWSet.member?(s2, :x)
+
+    s3 = DeltaCRDT.EWSet.add(s2, :x)
+    assert DeltaCRDT.EWSet.member?(s3, :x)
+  end
 end

@@ -193,6 +193,68 @@ defmodule BeamBft.State.DeltaCRDT do
     end
   end
 
+  defmodule GCounter do
+    @moduledoc """
+    Grow-Only Counter: each replica keeps a monotone per-replica count; the value
+    is the sum over replicas. Join merges per-replica counts by their maximum, a
+    join-semilattice (commutative, associative, idempotent).
+    """
+    alias BeamBft.State.DeltaCRDT
+
+    @type t :: %__MODULE__{counters: %{term() => non_neg_integer()}}
+    defstruct counters: %{}
+
+    @spec new() :: t()
+    def new, do: %__MODULE__{}
+
+    @spec increment(t(), term()) :: t()
+    def increment(%__MODULE__{counters: c} = g, replica),
+      do: %{g | counters: Map.update(c, replica, 1, &(&1 + 1))}
+
+    @spec value(t()) :: non_neg_integer()
+    def value(%__MODULE__{counters: c}), do: c |> Map.values() |> Enum.sum()
+
+    @spec join(t(), t()) :: t()
+    def join(%__MODULE__{counters: a}, %__MODULE__{counters: b}),
+      do: %__MODULE__{counters: DeltaCRDT.merge_max(a, b)}
+  end
+
+  defmodule EWSet do
+    @moduledoc """
+    Observed-remove set where `add` re-marks an element (overriding a prior
+    remove): the resolved set is `adds - removes`, merged by set union (a
+    join-semilattice).
+    """
+    @type t :: %__MODULE__{adds: MapSet.t(), removes: MapSet.t()}
+    defstruct adds: MapSet.new(), removes: MapSet.new()
+
+    @spec new() :: t()
+    def new, do: %__MODULE__{}
+
+    @spec add(t(), term()) :: t()
+    def add(%__MODULE__{} = s, element),
+      do: %{s | adds: MapSet.put(s.adds, element), removes: MapSet.delete(s.removes, element)}
+
+    @spec remove(t(), term()) :: t()
+    def remove(%__MODULE__{} = s, element),
+      do: %{s | adds: MapSet.delete(s.adds, element), removes: MapSet.put(s.removes, element)}
+
+    @spec member?(t(), term()) :: boolean()
+    def member?(%__MODULE__{} = s, element),
+      do: MapSet.member?(s.adds, element) and not MapSet.member?(s.removes, element)
+
+    @spec elements(t()) :: MapSet.t()
+    def elements(%__MODULE__{} = s), do: MapSet.difference(s.adds, s.removes)
+
+    @spec join(t(), t()) :: t()
+    def join(%__MODULE__{} = a, %__MODULE__{} = b) do
+      %__MODULE__{
+        adds: MapSet.union(a.adds, b.adds),
+        removes: MapSet.union(a.removes, b.removes)
+      }
+    end
+  end
+
   defmodule LWWRegister do
     @moduledoc """
     Last-Write-Wins Register.
@@ -285,12 +347,26 @@ defmodule BeamBft.State.DeltaCRDT do
 
   @doc "Joins two CRDT values of the same kind."
   @spec join(
-          DotContext.t() | AWORSet.t() | PNCounter.t() | LWWRegister.t() | MVRegister.t(),
-          DotContext.t() | AWORSet.t() | PNCounter.t() | LWWRegister.t() | MVRegister.t()
+          DotContext.t()
+          | AWORSet.t()
+          | PNCounter.t()
+          | GCounter.t()
+          | EWSet.t()
+          | LWWRegister.t()
+          | MVRegister.t(),
+          DotContext.t()
+          | AWORSet.t()
+          | PNCounter.t()
+          | GCounter.t()
+          | EWSet.t()
+          | LWWRegister.t()
+          | MVRegister.t()
         ) :: term()
   def join(%DotContext{} = a, %DotContext{} = b), do: DotContext.join(a, b)
   def join(%AWORSet{} = a, %AWORSet{} = b), do: AWORSet.join(a, b)
   def join(%PNCounter{} = a, %PNCounter{} = b), do: PNCounter.join(a, b)
+  def join(%GCounter{} = a, %GCounter{} = b), do: GCounter.join(a, b)
+  def join(%EWSet{} = a, %EWSet{} = b), do: EWSet.join(a, b)
   def join(%LWWRegister{} = a, %LWWRegister{} = b), do: LWWRegister.join(a, b)
   def join(%MVRegister{} = a, %MVRegister{} = b), do: MVRegister.join(a, b)
 

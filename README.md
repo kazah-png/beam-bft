@@ -10,8 +10,9 @@ consensus or database libraries**.
 - **BFT Consensus** — full 3-phase Tendermint/PBFT-style protocol with
   `N = 3f + 1` validators tolerating up to `f` arbitrary Byzantine nodes
   (equivocating proposals, double votes, dropped messages).
-- **Delta-State CRDTs** — Add-Wins OR-Set, PN-Counter, LWW-Register and
-  MV-Register, all with a causal `DotContext`, for conflict-free edge reads.
+- **Delta-State CRDTs** — Add-Wins OR-Set, PN-Counter, G-Counter, EW-Set,
+  LWW-Register and MV-Register, all verified as join-semilattices, for
+  conflict-free edge reads.
 - **Crash recovery** — replay the CRC32 write-ahead log to rebuild committed
   state deterministically (the OTP cluster persists per-node WALs via `wal_dir`
   and auto-recovers on restart).
