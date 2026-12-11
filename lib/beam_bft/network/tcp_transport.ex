@@ -35,6 +35,10 @@ defmodule BeamBft.Network.TCPTransport do
   @spec messages(t()) :: [envelope()]
   def messages(transport), do: GenServer.call(transport, :messages)
 
+  @doc "Returns and clears the received envelopes (drain)."
+  @spec flush(t()) :: [envelope()]
+  def flush(transport), do: GenServer.call(transport, :flush)
+
   @doc "Opens a client socket to `host:port`."
   @spec connect(:inet.ip_address() | :inet.hostname(), :inet.port_number()) ::
           {:ok, socket()} | {:error, term()}
@@ -78,6 +82,9 @@ defmodule BeamBft.Network.TCPTransport do
 
   def handle_call(:messages, _from, state),
     do: {:reply, Enum.reverse(state.messages), state}
+
+  def handle_call(:flush, _from, state),
+    do: {:reply, Enum.reverse(state.messages), %{state | messages: []}}
 
   @impl true
   def handle_cast({:message, _socket, envelope}, state) do

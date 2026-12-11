@@ -14,7 +14,8 @@ consensus or database libraries**.
   state deterministically (the OTP cluster persists per-node WALs via `wal_dir`
   and auto-recovers on restart).
 - **Real TCP transport** — `BeamBft.Network.TCPTransport` carries consensus
-  envelopes as length-prefixed frames over `gen_tcp` for live clusters.
+  envelopes as length-prefixed frames over `gen_tcp`; `TCPValidator` wires the
+  BFT protocol onto it (peers exchange signed envelopes applied on `drain/1`).
 - **Deterministic Chaos Simulator** — asymmetric partitions, packet drops,
   reordering, and Byzantine equivocation, all seed-reproducible.
 - **Linearizability Verifier** — Wing & Gong / Knossos-style checker proving
@@ -93,6 +94,7 @@ beam-bft/
 │   ├── wal.ex                          # CRC32 write-ahead log
 │   ├── validator.ex                    # pure BFT state machine (locking rules)
 │   ├── validator_server.ex             # OTP GenServer host for a validator
+│   ├── tcp_validator.ex                # validator over the real TCP transport
 │   ├── engine.ex                       # deterministic discrete-event driver
 │   └── cluster.ex                      # live OTP cluster coordinator
 ├── lib/beam_bft/state/

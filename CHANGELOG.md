@@ -16,7 +16,11 @@ All notable changes to BEAM-BFT are documented here.
 ### Added
 - `BeamBft.Network.TCPTransport`: real TCP transport for live clusters.
   Consensus envelopes are length-prefixed frames over `gen_tcp`; supports
-  `deliver/2`, `broadcast/2` and deterministic localhost round-trip tests.
+  `deliver/2`, `broadcast/2`, `flush/1` and deterministic localhost tests.
+- `BeamBft.Consensus.TCPValidator`: a validator that wires the BFT protocol onto
+  the real TCP transport — peers connect over TCP and exchange signed consensus
+  envelopes (`proposal`/`prevote`/`precommit`) that are applied to the state
+  machine on `drain/1`. Includes bidirectional and forged-signature tests.
   Complements (and is cross-checked against) the deterministic `ChaosRouter`.
 
 ## [0.1.2] - 2026
