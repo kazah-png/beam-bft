@@ -10,4 +10,12 @@ All notable changes to BEAM-BFT are documented here.
 - Deterministic discrete-event `ChaosRouter` (partitions, drops, reordering, Byzantine equivocation).
 - Wing & Gong / Knossos linearizability checker with memoized backtracking search.
 - CRC32 write-ahead log, deterministic KV/CAS state machine.
-- OTP supervision tree, `DynamicSupervisor`, `Registry`, `:telemetry`.
+- OTP supervision tree, `DynamicSupervisor`, `Registry`.
+
+## [0.1.1] - 2026
+### Added
+- Published on GitHub (`kazah-png/beam-bft`).
+- `mix beam_bft.demo` Mix task (in addition to `mix run -e "BeamBft.demo()"`).
+- Robustness tests: crash-safe WAL (append/read/torn-tail truncation) and
+  cryptographic/quorum verification (Ed25519 sign/verify, Merkle determinism,
+  forged/short/distinct-validator quorum rejection).

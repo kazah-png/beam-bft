@@ -26,7 +26,8 @@ Everything builds on the Erlang/OTP built-ins (`:crypto`, `:rand`,
 mix compile --warnings-as-errors       # clean compile
 mix format --check-formatted           # formatting gate
 mix test                               # full deterministic chaos + verifier suite
-mix run -e "BeamBft.demo()"            # live round trace, equivocation, linearizability
+mix beam_bft.demo                     # live round trace, equivocation, linearizability
+mix run -e "BeamBft.demo()"            # ... or through the public API
 ```
 
 ## The safety core — quorum intersection
@@ -126,6 +127,8 @@ mix run -e "BeamBft.demo()"
 The demo boots a 4-validator cluster with one equivocating Byzantine proposer
 under a chaotic router, prints the committed consensus rounds, the detected
 equivocation evidence, and the linearizability verdict.
+
+Run it with either `mix beam_bft.demo` or `mix run -e "BeamBft.demo()"`.
 
 ## License
 
