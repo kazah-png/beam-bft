@@ -18,7 +18,8 @@ consensus or database libraries**.
   and auto-recovers on restart).
 - **Real TCP transport** — `BeamBft.Network.TCPTransport` carries consensus
   envelopes as length-prefixed frames over `gen_tcp`; `TCPValidator` wires the
-  BFT protocol onto it (peers exchange signed envelopes applied on `drain/1`).
+  BFT protocol onto it and `TCPCluster` runs the **full three-phase consensus
+  over TCP** (all honest validators commit identical state).
 - **Deterministic Chaos Simulator** — asymmetric partitions, packet drops,
   reordering, and Byzantine equivocation, all seed-reproducible.
 - **Deterministic benchmark** — `mix beam_bft.benchmark` reports heights/
@@ -101,6 +102,7 @@ beam-bft/
 │   ├── validator.ex                    # pure BFT state machine (locking rules)
 │   ├── validator_server.ex             # OTP GenServer host for a validator
 │   ├── tcp_validator.ex                # validator over the real TCP transport
+│   ├── tcp_cluster.ex                  # full consensus over the TCP transport
 │   ├── engine.ex                       # deterministic discrete-event driver
 │   └── cluster.ex                      # live OTP cluster coordinator
 ├── lib/beam_bft/state/

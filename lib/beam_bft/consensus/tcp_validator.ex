@@ -12,7 +12,7 @@ defmodule BeamBft.Consensus.TCPValidator do
 
   use GenServer
 
-  alias BeamBft.Consensus.Validator
+  alias BeamBft.Consensus.{Block, Validator}
   alias BeamBft.Network.TCPTransport
 
   @type t :: GenServer.server()
@@ -43,6 +43,11 @@ defmodule BeamBft.Consensus.TCPValidator do
   @doc "Applies every envelope received over TCP since the last drain to the state machine."
   @spec drain(t()) :: :ok
   def drain(tcp_validator), do: GenServer.call(tcp_validator, :drain)
+
+  @doc "Applies an envelope directly to the local state (e.g. a node's own vote)."
+  @spec apply_local(t(), term()) :: :ok
+  def apply_local(tcp_validator, envelope),
+    do: GenServer.call(tcp_validator, {:apply_local, envelope})
 
   @doc "Stops the validator and its transport."
   @spec stop(t()) :: :ok
@@ -85,6 +90,10 @@ defmodule BeamBft.Consensus.TCPValidator do
     {:reply, :ok, %{state | vstate: drain(state.vstate, state.transport, deadline)}}
   end
 
+  def handle_call({:apply_local, envelope}, _from, state) do
+    {:reply, :ok, %{state | vstate: apply_envelope(state.vstate, envelope)}}
+  end
+
   @impl true
   def terminate(_reason, state) do
     if Process.alive?(state.transport), do: TCPTransport.stop(state.transport)
@@ -105,6 +114,12 @@ defmodule BeamBft.Consensus.TCPValidator do
       end
     end
   end
+
+  defp apply_envelope(vstate, {:commit, %Block.Block{} = block}) do
+    Validator.apply_commit(vstate, block, length(vstate.log) + 1)
+  end
+
+  defp apply_envelope(vstate, :advance), do: Validator.advance_round(vstate)
 
   defp apply_envelope(vstate, {:proposal, _} = envelope) do
     {next, _out} = Validator.handle(vstate, envelope)

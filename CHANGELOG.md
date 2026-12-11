@@ -12,6 +12,13 @@ All notable changes to BEAM-BFT are documented here.
 - CRC32 write-ahead log, deterministic KV/CAS state machine.
 - OTP supervision tree, `DynamicSupervisor`, `Registry`.
 
+## [0.1.6] - 2026
+### Added
+- `BeamBft.Consensus.TCPCluster`: orchestrates **full three-phase consensus over
+  the real TCP transport** — every proposal/prevote/precommit/commit is exchanged
+  over sockets between `TCPValidator` nodes, and all honest validators commit
+  identical state.
+
 ## [0.1.5] - 2026
 ### Added
 - More delta-state CRDTs: `GCounter` (grow-only counter) and `EWSet`
