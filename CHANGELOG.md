@@ -7,6 +7,9 @@ All notable changes to BEAM-BFT are documented here.
 - Visual SVG diagrams (assets/) shown in the README: the three-phase consensus
   loop, the quorum-intersection safety argument, and the deterministic
   convergence benchmark chart.
+- `BeamBft.Visualizer` + `mix beam_bft.visualize`: the README diagrams are now
+  **generated from live data** (validator count / quorum math / actual benchmark
+  run) instead of hand-maintained, so images stay in sync with the code.
 
 ## [0.1.10] - 2026
 ### Added

@@ -45,6 +45,7 @@ mix format --check-formatted           # formatting gate
 mix test                               # full deterministic chaos + verifier suite
 mix beam_bft.demo                     # live round trace, equivocation, linearizability
 mix beam_bft.benchmark                # deterministic convergence benchmark
+mix beam_bft.visualize                # regenerate README SVG diagrams from live data
 mix run -e "BeamBft.demo()"            # ... or through the public API
 ```
 
@@ -118,6 +119,10 @@ Seed-reproducible results from `mix beam_bft.benchmark`. Honest clusters commit
 at one round per height; Byzantine equivocation adds rounds/latency and produces
 provable `EquivocationEvidence`.
 
+All three diagrams above are **generated from live data** by
+`BeamBft.Visualizer` (`mix beam_bft.visualize`), so the README images stay in
+sync with the code instead of being hand-maintained.
+
 ## Project layout
 
 ```
@@ -143,6 +148,8 @@ beam-bft/
 │   ├── chaos_router.ex                 # seedable partition/drop/reorder/equivocation
 │   └── tcp_transport.ex               # real TCP transport (length-prefixed frames)
 ├── lib/beam_bft/verifier/linearizability.ex
+├── lib/beam_bft/visualizer.ex              # generates README SVG diagrams from live data
+├── lib/mix/tasks/beam_bft.visualize.ex    # mix beam_bft.visualize
 ├── test/
 │   ├── crdt_semilattice_test.exs       # commutativity/associativity/idempotency
 │   ├── bft_consensus_test.exs          # 4-node (f=1) & 7-node (f=2) equivocation
