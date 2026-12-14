@@ -19,7 +19,9 @@ consensus or database libraries**.
 - **Real TCP transport** — `BeamBft.Network.TCPTransport` carries consensus
   envelopes as length-prefixed frames over `gen_tcp`; `TCPValidator` wires the
   BFT protocol onto it and `TCPCluster` runs the **full three-phase consensus
-  over TCP** (all honest validators commit identical state).
+  over TCP** (all honest validators commit identical state), while staying
+  **resilient to deterministic message loss** (`:drop_prob`/`:seed`): lost
+  deliveries are recovered via round escalation without losing convergence.
 - **Deterministic Chaos Simulator** — asymmetric partitions, packet drops,
   reordering, and Byzantine equivocation, all seed-reproducible.
 - **Deterministic benchmark** — `mix beam_bft.benchmark` reports heights/

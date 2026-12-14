@@ -2,6 +2,15 @@
 
 All notable changes to BEAM-BFT are documented here.
 
+## [0.1.10] - 2026
+### Added
+- `TCPCluster` resilience to deterministic message loss: `run/3` accepts
+  `:drop_prob` + `:seed` to model permanently lossy directed links over the real
+  TCP transport. The protocol recovers liveness via round escalation and commits
+  the identical ordered transaction stream and state roots as the lossless run.
+- Automated `TCPClusterTest` proving liveness + convergence under a 15 % lossy
+  mesh (every validator ends at the same committed height set).
+
 ## [0.1.9] - 2026
 ### Added
 - `DeltaCRDT.ORMap`: an observed-remove map of ``EWSet`` keys plus a
