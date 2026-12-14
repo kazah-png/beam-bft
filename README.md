@@ -27,7 +27,8 @@ consensus or database libraries**.
 - **Deterministic benchmark** — `mix beam_bft.benchmark` reports heights/
   ops/latency/throughput and detected equivocation across fault scenarios;
   `Benchmark.compare_engine_tcp/3` shows the pure `Engine` and the TCP
-  `TCPCluster` converge to the identical committed log.
+  `TCPCluster` converge to the identical committed payload (same transaction
+  stream and final state roots).
 - **Linearizability Verifier** — Wing & Gong / Knossos-style checker proving
   zero split-brain under `write`/`read`/`cas` concurrency.
 

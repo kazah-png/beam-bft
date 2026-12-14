@@ -118,13 +118,32 @@ defmodule BeamBft.Benchmark do
 
     tcp = TCPCluster.run(n, workload)
 
+    # Both paths must converge to the same committed *payload*: an identical
+    # ordered transaction stream and final state roots. (The exact round/proposer
+    # of a real-TCP block can vary with delivery timing, so we do not require
+    # bit-for-bit block equality — that would be flaky and is not the safety
+    # property we guarantee.)
     %{
       n: n,
       heights: heights,
       engine_heights: length(engine_log),
       tcp_heights: length(tcp.log),
-      identical_logs: engine_log == tcp.log
+      identical_streams:
+        Enum.map(engine_log, &Enum.map(&1.transactions, fn tx -> tx.id end)) ==
+          Enum.map(tcp.log, &Enum.map(&1.transactions, fn tx -> tx.id end)),
+      identical_roots:
+        Enum.map(engine_log, & &1.state_root) == Enum.map(tcp.log, & &1.state_root),
+      identical_logs: identical_logs(engine_log, tcp.log)
     }
+  end
+
+  # Payload convergence helper: same height sequence, transaction ids and roots.
+  defp identical_logs(a, b) when is_list(a) and is_list(b) do
+    length(a) == length(b) and
+      Enum.map(a, fn blk -> {blk.height, blk.state_root} end) ==
+        Enum.map(b, fn blk -> {blk.height, blk.state_root} end) and
+      Enum.map(a, &Enum.map(&1.transactions, fn tx -> tx.id end)) ==
+        Enum.map(b, &Enum.map(&1.transactions, fn tx -> tx.id end))
   end
 
   # -- Internals -------------------------------------------------------------

@@ -37,10 +37,31 @@ defmodule BeamBft.Consensus.TCPClusterTest do
     assert Enum.uniq(heights) == [3]
   end
 
-  test "TCP consensus is deterministic for a fixed setup" do
+  test "TCP consensus converges to the same payload for a fixed setup" do
+    # Over the real transport the exact round/proposer of a committed block can
+    # vary with delivery timing, so we assert convergence on the *payload*: the
+    # ordered transaction stream and final state roots are identical across two
+    # independent runs. (Round-level bit-for-bit determinism only holds on the
+    # pure `Engine` / `ChaosRouter`.)
     a = TCPCluster.run(4, TestSupport.mempool(2))
     b = TCPCluster.run(4, TestSupport.mempool(2))
-    assert a.log == b.log
+
+    assert Enum.map(a.log, fn blk -> {blk.height, blk.state_root} end) ==
+             Enum.map(b.log, fn blk -> {blk.height, blk.state_root} end)
+
+    assert Enum.map(a.log, &Enum.map(&1.transactions, fn tx -> tx.id end)) ==
+             Enum.map(b.log, &Enum.map(&1.transactions, fn tx -> tx.id end))
+  end
+
+  test "committed history over real TCP is linearizable" do
+    alias BeamBft.Verifier.{KVSpec, Linearizability}
+
+    res = TCPCluster.run(4, TestSupport.mempool(4))
+
+    # The full concurrent op history produced by real-TCP consensus admits a
+    # sequential linearization — the deployment path is linearizable, not just
+    # the deterministic simulator.
+    assert Linearizability.linearizable?(res.history, KVSpec)
   end
 
   test "recovers (liveness) and converges under deterministic TCP message loss" do

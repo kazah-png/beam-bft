@@ -10,6 +10,9 @@ All notable changes to BEAM-BFT are documented here.
   the identical ordered transaction stream and state roots as the lossless run.
 - Automated `TCPClusterTest` proving liveness + convergence under a 15 % lossy
   mesh (every validator ends at the same committed height set).
+- `TCPClusterTest` now also proves that a TCP-committed concurrent history is
+  **linearizable** (Wing & Gong / Knossos) — the linearizability guarantee holds
+  on the real-TCP deployment path, not only on the deterministic simulator.
 
 ## [0.1.9] - 2026
 ### Added
