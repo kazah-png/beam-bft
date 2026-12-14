@@ -2,6 +2,12 @@
 
 All notable changes to BEAM-BFT are documented here.
 
+## [Unreleased]
+### Added
+- Visual SVG diagrams (assets/) shown in the README: the three-phase consensus
+  loop, the quorum-intersection safety argument, and the deterministic
+  convergence benchmark chart.
+
 ## [0.1.10] - 2026
 ### Added
 - `TCPCluster` resilience to deterministic message loss: `run/3` accepts

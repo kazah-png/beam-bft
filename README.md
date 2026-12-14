@@ -93,6 +93,31 @@ given height** — no two honest validators can split into conflicting views.
 Proposer selection is round-robin `proposer(h, r) = (h + r) mod N`; rounds time
 out with **exponential escalation** so liveness resumes when a partition heals.
 
+## Visual demo
+
+### Three-phase consensus
+
+![Three-phase BFT consensus](assets/diagram_consensus.svg)
+
+The 3-phase loop (`propose → prevote → precommit → commit`) that every validator
+runs each height, over `N = 3f + 1` nodes with a `2f + 1` quorum.
+
+### Quorum intersection (safety)
+
+![Quorum intersection](assets/diagram_quorum.svg)
+
+Any two quorums of size `2f + 1` always overlap in at least `f + 1` validators, so
+the intersection is guaranteed to contain an honest node — the root of BEAM-BFT's
+proof of safety.
+
+### Deterministic convergence benchmark
+
+![Deterministic benchmark](assets/chart_benchmark.svg)
+
+Seed-reproducible results from `mix beam_bft.benchmark`. Honest clusters commit
+at one round per height; Byzantine equivocation adds rounds/latency and produces
+provable `EquivocationEvidence`.
+
 ## Project layout
 
 ```
