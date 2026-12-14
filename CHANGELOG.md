@@ -2,6 +2,13 @@
 
 All notable changes to BEAM-BFT are documented here.
 
+## [0.1.9] - 2026
+### Added
+- `DeltaCRDT.ORMap`: an observed-remove map of ``EWSet`` keys plus a
+  ``LWWRegister`` per present key. ``put/4`` re-marks the key and writes its
+  value; ``remove/2`` deletes it. The join composes the key set and the per-key
+  registers, so it is a join-semilattice, verified over 500 randomized histories.
+
 ## [Unreleased] / 0.1.0
 ### Added
 - Tendermint/PBFT-style 3-phase BFT consensus (`N = 3f + 1`, quorum `2f + 1`).

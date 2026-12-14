@@ -279,4 +279,46 @@ defmodule BeamBft.CRDT.SemilatticeTest do
     assert DeltaCRDT.LWWMap.get(merged, :age) == 30
     assert DeltaCRDT.LWWMap.get(merged, :score) == 10
   end
+
+  defp random_ormap(seed) do
+    :rand.seed(:exsss, {seed + 8000, seed * 29 + 11, seed + 19})
+
+    Enum.reduce(1..24, DeltaCRDT.ORMap.new(), fn _, m ->
+      key = :rand.uniform(3)
+      replica = :rand.uniform(3)
+      value = :rand.uniform(50)
+
+      if :rand.uniform(2) == 1,
+        do: DeltaCRDT.ORMap.put(m, key, replica, value),
+        else: DeltaCRDT.ORMap.remove(m, key)
+    end)
+  end
+
+  test "ORMap join is a semilattice" do
+    for i <- 1..@iterations do
+      a = random_ormap(i)
+      b = random_ormap(i + 100_000)
+      c = random_ormap(i + 200_000)
+
+      assert DeltaCRDT.join(a, b) == DeltaCRDT.join(b, a), "commutativity failed at #{i}"
+
+      assert DeltaCRDT.join(DeltaCRDT.join(a, b), c) == DeltaCRDT.join(a, DeltaCRDT.join(b, c)),
+             "associativity failed at #{i}"
+
+      assert DeltaCRDT.join(a, a) == a, "idempotency failed at #{i}"
+    end
+  end
+
+  test "ORMap supports put, merge (per-key last-write-wins) and remove of keys" do
+    a = DeltaCRDT.ORMap.new() |> DeltaCRDT.ORMap.put(:x, :a, 1) |> DeltaCRDT.ORMap.put(:y, :a, 10)
+    b = DeltaCRDT.ORMap.new() |> DeltaCRDT.ORMap.put(:x, :b, 2)
+    merged = DeltaCRDT.join(a, b)
+
+    assert DeltaCRDT.ORMap.get(merged, :x) in [1, 2]
+    assert DeltaCRDT.ORMap.get(merged, :y) == 10
+
+    removed = DeltaCRDT.ORMap.remove(merged, :y)
+    assert DeltaCRDT.ORMap.get(removed, :y) == nil
+    refute Map.has_key?(DeltaCRDT.ORMap.value(removed), :y)
+  end
 end

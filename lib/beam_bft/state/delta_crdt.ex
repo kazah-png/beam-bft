@@ -398,6 +398,75 @@ defmodule BeamBft.State.DeltaCRDT do
     end
   end
 
+  defmodule ORMap do
+    @moduledoc """
+    An observed-remove map: an `EWSet` of keys plus a `LWWRegister` per present
+    key. `put/4` re-marks the key and writes its value; `remove/2` deletes the
+    key. The join composes the key set and the per-key registers, so it is a
+    join-semilattice.
+    """
+    alias BeamBft.State.DeltaCRDT
+
+    @type t :: %__MODULE__{
+            keys: DeltaCRDT.EWSet.t(),
+            registers: %{term() => DeltaCRDT.LWWRegister.t()}
+          }
+
+    defstruct keys: DeltaCRDT.EWSet.new(), registers: %{}
+
+    @spec new() :: t()
+    def new, do: %__MODULE__{}
+
+    @doc "Writes `value` at `key` (re-marking it) from `replica`."
+    @spec put(t(), term(), term(), term()) :: t()
+    def put(%__MODULE__{} = m, key, replica, value) do
+      keys = DeltaCRDT.EWSet.add(m.keys, key)
+      reg = Map.get(m.registers, key, DeltaCRDT.LWWRegister.new())
+      reg = DeltaCRDT.LWWRegister.set_value(reg, replica, value)
+      %__MODULE__{m | keys: keys, registers: Map.put(m.registers, key, reg)}
+    end
+
+    @doc "Removes `key` from the map."
+    @spec remove(t(), term()) :: t()
+    def remove(%__MODULE__{} = m, key),
+      do: %__MODULE__{m | keys: DeltaCRDT.EWSet.remove(m.keys, key)}
+
+    @doc "The resolved value at `key`, or `nil` if absent."
+    @spec get(t(), term()) :: term() | nil
+    def get(%__MODULE__{} = m, key) do
+      if DeltaCRDT.EWSet.member?(m.keys, key) do
+        case Map.get(m.registers, key) do
+          nil -> nil
+          reg -> DeltaCRDT.LWWRegister.value(reg)
+        end
+      end
+    end
+
+    @doc "The resolved map (`%{key => value}`) over present keys."
+    @spec value(t()) :: map()
+    def value(%__MODULE__{} = m) do
+      m.registers
+      |> Enum.filter(fn {key, _} -> DeltaCRDT.EWSet.member?(m.keys, key) end)
+      |> Map.new(fn {key, reg} -> {key, DeltaCRDT.LWWRegister.value(reg)} end)
+    end
+
+    @spec join(t(), t()) :: t()
+    def join(%__MODULE__{} = a, %__MODULE__{} = b) do
+      keys = DeltaCRDT.EWSet.join(a.keys, b.keys)
+
+      registers =
+        (Map.keys(a.registers) ++ Map.keys(b.registers))
+        |> Enum.uniq()
+        |> Map.new(fn key ->
+          ra = Map.get(a.registers, key, DeltaCRDT.LWWRegister.new())
+          rb = Map.get(b.registers, key, DeltaCRDT.LWWRegister.new())
+          {key, DeltaCRDT.LWWRegister.join(ra, rb)}
+        end)
+
+      %__MODULE__{keys: keys, registers: registers}
+    end
+  end
+
   @doc "Joins two CRDT values of the same kind."
   @spec join(
           DotContext.t()
@@ -407,7 +476,8 @@ defmodule BeamBft.State.DeltaCRDT do
           | EWSet.t()
           | LWWRegister.t()
           | MVRegister.t()
-          | LWWMap.t(),
+          | LWWMap.t()
+          | ORMap.t(),
           DotContext.t()
           | AWORSet.t()
           | PNCounter.t()
@@ -416,6 +486,7 @@ defmodule BeamBft.State.DeltaCRDT do
           | LWWRegister.t()
           | MVRegister.t()
           | LWWMap.t()
+          | ORMap.t()
         ) :: term()
   def join(%DotContext{} = a, %DotContext{} = b), do: DotContext.join(a, b)
   def join(%AWORSet{} = a, %AWORSet{} = b), do: AWORSet.join(a, b)
@@ -425,6 +496,7 @@ defmodule BeamBft.State.DeltaCRDT do
   def join(%LWWRegister{} = a, %LWWRegister{} = b), do: LWWRegister.join(a, b)
   def join(%MVRegister{} = a, %MVRegister{} = b), do: MVRegister.join(a, b)
   def join(%LWWMap{} = a, %LWWMap{} = b), do: LWWMap.join(a, b)
+  def join(%ORMap{} = a, %ORMap{} = b), do: ORMap.join(a, b)
 
   @doc "Applies a delta into a base state (equivalent to a join)."
   @spec apply_delta(term(), term()) :: term()
