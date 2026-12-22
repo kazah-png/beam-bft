@@ -161,8 +161,12 @@ beam-bft/
 
 ## Verification highlights
 
-- **500 randomized causal histories** prove each CRDT `join/2` is a
-  join-semilattice (commutative, associative, idempotent).
+- **500 randomized histories** per CRDT check the join-semilattice laws
+  (commutativity, associativity, idempotency). For `MVRegister`, three
+  single-writer replicas exchange saved snapshots in random order, including
+  stale states. A write replaces all previously observed values, including
+  those from other replicas, while unobserved concurrent writes survive.
+  Tests verify that late delivery never revives a superseded value.
 - **`N=4` (f=1)** and **`N=7` (f=2)** clusters each tolerate an equivocating
   Byzantine proposer: all honest validators commit the *identical* block
   hash-sequence and `state_root`.

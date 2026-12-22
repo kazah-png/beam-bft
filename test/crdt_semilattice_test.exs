@@ -100,14 +100,28 @@ defmodule BeamBft.CRDT.SemilatticeTest do
     end)
   end
 
-  defp random_mv(seed) do
+  # Each actor alone creates its dots. Snapshots can arrive in any order,
+  # including long after their writes were superseded at another replica.
+  defp random_mv_states(seed) do
     :rand.seed(:exsss, {seed + 1000, seed * 5 + 2, seed + 3})
+    initial = DeltaCRDT.MVRegister.new()
 
-    Enum.reduce(1..24, DeltaCRDT.MVRegister.new(), fn _, r ->
-      value = :rand.uniform(20)
-      replica = :rand.uniform(3)
-      DeltaCRDT.MVRegister.write(r, replica, value)
-    end)
+    {states, _snapshots} =
+      Enum.reduce(1..60, {List.duplicate(initial, 3), [initial]}, fn _, {states, snapshots} ->
+        actor = :rand.uniform(3) - 1
+        local = Enum.at(states, actor)
+
+        next =
+          if :rand.uniform(2) == 1 do
+            DeltaCRDT.MVRegister.write(local, actor, :rand.uniform(20))
+          else
+            DeltaCRDT.MVRegister.join(local, Enum.random(snapshots))
+          end
+
+        {List.replace_at(states, actor, next), [next | snapshots]}
+      end)
+
+    states
   end
 
   test "LWWRegister join is a semilattice" do
@@ -139,9 +153,7 @@ defmodule BeamBft.CRDT.SemilatticeTest do
 
   test "MVRegister join is a semilattice" do
     for i <- 1..@iterations do
-      a = random_mv(i)
-      b = random_mv(i + 100_000)
-      c = random_mv(i + 200_000)
+      [a, b, c] = random_mv_states(i)
 
       assert DeltaCRDT.join(a, b) == DeltaCRDT.join(b, a), "commutativity failed at #{i}"
 
@@ -161,6 +173,53 @@ defmodule BeamBft.CRDT.SemilatticeTest do
     ra2 = DeltaCRDT.MVRegister.write(ra, :a, :z)
     merged2 = DeltaCRDT.join(ra2, rb)
     assert DeltaCRDT.MVRegister.value(merged2) == MapSet.new([:z, :y])
+  end
+
+  test "MVRegister: an observed write is replaced even if it came from another replica" do
+    ra = DeltaCRDT.MVRegister.write(DeltaCRDT.MVRegister.new(), :a, :old)
+    rb = DeltaCRDT.MVRegister.write(ra, :b, :new)
+
+    assert DeltaCRDT.MVRegister.value(rb) == MapSet.new([:new])
+    assert DeltaCRDT.MVRegister.join(rb, ra) == rb
+    assert DeltaCRDT.MVRegister.join(ra, rb) == rb
+  end
+
+  test "MVRegister: replacing observed concurrent writes does not resurrect them" do
+    initial = DeltaCRDT.MVRegister.new()
+    a = DeltaCRDT.MVRegister.write(initial, :a, :left)
+    b = DeltaCRDT.MVRegister.write(initial, :b, :right)
+    observed = DeltaCRDT.MVRegister.join(a, b)
+    c = DeltaCRDT.MVRegister.write(observed, :c, :resolved)
+
+    assert DeltaCRDT.MVRegister.value(c) == MapSet.new([:resolved])
+
+    for stale <- [a, b, observed, initial] do
+      assert DeltaCRDT.apply_delta(c, stale) == c
+      assert DeltaCRDT.apply_delta(stale, c) == c
+    end
+
+    # An unobserved, concurrent update from b must still survive.
+    b2 = DeltaCRDT.MVRegister.write(b, :b, :unseen)
+    merged = DeltaCRDT.MVRegister.join(c, b2)
+    assert DeltaCRDT.MVRegister.value(merged) == MapSet.new([:resolved, :unseen])
+
+    # Deliver the superseded snapshots again in different orders.
+    assert DeltaCRDT.MVRegister.join(DeltaCRDT.MVRegister.join(merged, a), b) == merged
+    assert DeltaCRDT.MVRegister.join(DeltaCRDT.MVRegister.join(b, a), merged) == merged
+  end
+
+  test "MVRegister: equal payloads on concurrent dots are still independent observations" do
+    initial = DeltaCRDT.MVRegister.new()
+    a = DeltaCRDT.MVRegister.write(initial, :a, :same)
+    b = DeltaCRDT.MVRegister.write(initial, :b, :same)
+    assert DeltaCRDT.MVRegister.value(DeltaCRDT.MVRegister.join(a, b)) == MapSet.new([:same])
+
+    a2 = DeltaCRDT.MVRegister.write(a, :a, :different)
+    merged = DeltaCRDT.MVRegister.join(a2, b)
+    assert DeltaCRDT.MVRegister.value(merged) == MapSet.new([:different, :same])
+    final = DeltaCRDT.MVRegister.write(merged, :b, :end)
+    assert DeltaCRDT.MVRegister.value(final) == MapSet.new([:end])
+    assert DeltaCRDT.MVRegister.join(merged, final) == final
   end
 
   defp random_gcounter(seed) do

@@ -108,10 +108,21 @@ lo comprueba sobre **500 historias causales aleatorizadas** por CRDT.
 | `AWORSet` | Observed-Remove add-wins | Un add concurrente gana al remove concurrente (dot en la nube del contexto) |
 | `PNCounter` | Contador positivo-negativo | `Σ p − Σ n`; merge por máximo por réplica |
 | `LWWRegister` | Última escritura gana | Valor cuyo `dot` causal es máximo |
-| `MVRegister` | Multi-valor | Conserva escrituras concurrentes; resuelve al conjunto de valores máximos |
+| `MVRegister` | Multi-valor | Sustituye todas las escrituras observadas; conserva las concurrentes no observadas |
 
 La `DotContext` (vector de versiones + nube de dots) da el orden causal y hace
 que el merge converja al mínimo común superior independientemente del orden.
+
+En `MVRegister`, la ausencia de un dot del conjunto de valores vivos, cuando
+ese dot figura en el contexto causal, indica que su escritura se ha sustituido.
+El merge conserva las entradas vivas comunes y las entradas que el otro contexto
+aún no conoce. Así, recibir una copia antigua no resucita un valor reemplazado.
+Los identificadores de réplica pertenecen a escritores únicos. Se comprueba
+esta regla con tres réplicas, 500 historias que intercambian copias antiguas y
+casos dirigidos de resolución de escrituras concurrentes. El modelo conserva la
+nube completa de dots; no introduce compactación ni un nuevo protocolo de
+sincronización. Referencia: Almeida, Shoker y Baquero,
+[Delta State Replicated Data Types](https://arxiv.org/abs/1603.01529).
 
 ---
 

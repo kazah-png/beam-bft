@@ -11,6 +11,13 @@ All notable changes to BEAM-BFT are documented here.
   **generated from live data** (validator count / quorum math / actual benchmark
   run) instead of hand-maintained, so images stay in sync with the code.
 
+### Fixed
+- `DeltaCRDT.MVRegister`: a write replaces all causally observed values, not
+  only earlier writes by its own replica. The causal context records removed
+  dots so stale snapshots cannot reintroduce them. Concurrent unseen writes
+  still survive. Tests exercise delayed snapshot delivery and the semilattice
+  laws over 500 valid three-replica histories.
+
 ## [0.1.10] - 2026
 ### Added
 - `TCPCluster` resilience to deterministic message loss: `run/3` accepts
