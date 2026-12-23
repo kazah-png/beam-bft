@@ -259,15 +259,20 @@ defmodule BeamBft.State.DeltaCRDT do
     @moduledoc """
     Last-Write-Wins Register.
 
-    Holds `{dot, value}` observations and resolves to the value whose causal dot
-    (monotone per-replica sequence number) is maximal — the most recent write
-    wins. The join is a set union of observations plus the causal context, hence
-    a join-semilattice.
+    Each observation has its unique event dot and a Lamport logical timestamp.
+    A write advances the largest timestamp the register has observed, so it
+    outranks every causally preceding write, regardless of replica identity.
+    Concurrent writes are resolved by logical timestamp, then a deterministic
+    order over serialized replica identifiers. This is not wall-clock order.
+
+    Replica identifiers must be stable terms with one writer per identifier.
+    The join takes the maximum logical clock, unions the observations and
+    joins the causal context; each component is a join-semilattice.
     """
     alias BeamBft.State.DeltaCRDT.DotContext
 
-    @type t :: %__MODULE__{ctx: DotContext.t(), entries: MapSet.t()}
-    defstruct ctx: DotContext.new(), entries: MapSet.new()
+    @type t :: %__MODULE__{ctx: DotContext.t(), entries: MapSet.t(), clock: non_neg_integer()}
+    defstruct ctx: DotContext.new(), entries: MapSet.new(), clock: 0
 
     @spec new() :: t()
     def new, do: %__MODULE__{}
@@ -276,21 +281,32 @@ defmodule BeamBft.State.DeltaCRDT do
     @spec set_value(t(), term(), term()) :: t()
     def set_value(%__MODULE__{} = r, replica, value) do
       {dot, ctx} = DotContext.next_dot(r.ctx, replica)
-      %__MODULE__{r | ctx: ctx, entries: MapSet.put(r.entries, {dot, value})}
+      clock = r.clock + 1
+      %__MODULE__{r | ctx: ctx, clock: clock, entries: MapSet.put(r.entries, {clock, dot, value})}
     end
 
-    @doc "The winning (last-written) value, or `nil` if nothing was written."
+    @doc "The winning value in logical timestamp order, or `nil` before the first write."
     @spec value(t()) :: term() | nil
     def value(%__MODULE__{} = r) do
-      case MapSet.to_list(r.entries) do
-        [] -> nil
-        list -> list |> Enum.max_by(&elem(&1, 0)) |> elem(1)
+      case Enum.max_by(r.entries, &entry_order/1, fn -> nil end) do
+        nil -> nil
+        {_clock, _dot, value} -> value
       end
+    end
+
+    # Term ordering alone can compare distinct identifiers (1 and 1.0) as
+    # equal. Deterministic external term encoding supplies a strict byte order.
+    defp entry_order({clock, {replica, seq}, _value}) do
+      {clock, :erlang.term_to_binary(replica, [:deterministic]), seq}
     end
 
     @spec join(t(), t()) :: t()
     def join(%__MODULE__{} = a, %__MODULE__{} = b) do
-      %__MODULE__{ctx: DotContext.join(a.ctx, b.ctx), entries: MapSet.union(a.entries, b.entries)}
+      %__MODULE__{
+        ctx: DotContext.join(a.ctx, b.ctx),
+        entries: MapSet.union(a.entries, b.entries),
+        clock: max(a.clock, b.clock)
+      }
     end
   end
 

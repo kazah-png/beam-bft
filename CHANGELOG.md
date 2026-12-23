@@ -12,6 +12,15 @@ All notable changes to BEAM-BFT are documented here.
   run) instead of hand-maintained, so images stay in sync with the code.
 
 ### Fixed
+- `DeltaCRDT.LWWRegister`: order writes by a Lamport logical timestamp
+  before breaking concurrent ties by replica identity. A write after an
+  observed write from another replica now wins even when its actor sorts
+  lower. The clock joins by maximum and observations by union; LWW-Map
+  and OR-Map inherit the fix. Four regressions include 500 three-writer
+  histories with delayed snapshots and an independent winner model.
+  The internal register representation now includes each write's timestamp
+  and the maximum logical clock; no migration of old serialized register
+  structs is provided.
 - `DeltaCRDT.MVRegister`: a write replaces all causally observed values, not
   only earlier writes by its own replica. The causal context records removed
   dots so stale snapshots cannot reintroduce them. Concurrent unseen writes

@@ -107,11 +107,29 @@ lo comprueba sobre **500 historias causales aleatorizadas** por CRDT.
 |---|---|---|
 | `AWORSet` | Observed-Remove add-wins | Un add concurrente gana al remove concurrente (dot en la nube del contexto) |
 | `PNCounter` | Contador positivo-negativo | `Σ p − Σ n`; merge por máximo por réplica |
-| `LWWRegister` | Última escritura gana | Valor cuyo `dot` causal es máximo |
+| `LWWRegister` | Última escritura gana | Mayor timestamp lógico; desempate determinista por identificador de réplica |
 | `MVRegister` | Multi-valor | Sustituye todas las escrituras observadas; conserva las concurrentes no observadas |
 
 La `DotContext` (vector de versiones + nube de dots) da el orden causal y hace
 que el merge converja al mínimo común superior independientemente del orden.
+
+En `LWWRegister`, el contador lógico del registro avanza una unidad sobre
+el máximo observado antes de cada escritura, siguiendo el reloj de
+[Lamport (1978)](https://research.cs.wisc.edu/areas/os/Qual/papers/lamport-clocks.pdf).
+El merge toma el máximo de los relojes, une las observaciones y combina
+los contextos. La resolución ordena primero por timestamp, luego por los
+bytes de la representación externa determinista del identificador de
+réplica y finalmente por la secuencia del dot. Esto distingue incluso
+identificadores como `1` y `1.0`, y presupone un escritor único por
+identificador estable. Una escritura posterior a un estado observado
+gana independientemente del nombre del escritor; una escritura concurrente
+sin relación causal se resuelve por ese orden lógico, no por tiempo físico.
+`LWWMap` y `ORMap` heredan el orden de cada registro por clave. Las
+regresiones reproducen la prioridad anterior por nombre de réplica y
+contrastan 30.000 pasos de 500 historias válidas de tres escritores con
+un modelo independiente; incluyen la llegada de instantáneas antiguas.
+El conjunto de observaciones sigue sin compactarse y la representación
+interna de registros anterior no tiene migración de formato.
 
 En `MVRegister`, la ausencia de un dot del conjunto de valores vivos, cuando
 ese dot figura en el contexto causal, indica que su escritura se ha sustituido.
