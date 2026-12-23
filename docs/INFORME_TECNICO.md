@@ -109,6 +109,7 @@ lo comprueba sobre **500 historias causales aleatorizadas** por CRDT.
 | `PNCounter` | Contador positivo-negativo | `Σ p − Σ n`; merge por máximo por réplica |
 | `LWWRegister` | Última escritura gana | Mayor timestamp lógico; desempate determinista por identificador de réplica |
 | `MVRegister` | Multi-valor | Sustituye todas las escrituras observadas; conserva las concurrentes no observadas |
+| `ORMap` | Mapa observado-remove, add-wins | Elimina los dots observados por clave; resuelve por LWW solo entre escrituras vivas |
 
 La `DotContext` (vector de versiones + nube de dots) da el orden causal y hace
 que el merge converja al mínimo común superior independientemente del orden.
@@ -130,6 +131,26 @@ contrastan 30.000 pasos de 500 historias válidas de tres escritores con
 un modelo independiente; incluyen la llegada de instantáneas antiguas.
 El conjunto de observaciones sigue sin compactarse y la representación
 interna de registros anterior no tiene migración de formato.
+
+En `ORMap`, cada clave conserva un registro LWW y un conjunto de dots
+eliminados. La operación `put/4` crea un dot nuevo; `remove/2` registra
+todos los que conoce en esa clave (ninguno si no la ha visto). El merge
+une los conjuntos de eliminación y los registros correspondientes,
+sin borrar sus relojes ni sus contextos. Una escritura concurrente
+no observada por la eliminación sigue viva aunque los registros
+eliminados tuviesen un reloj lógico mayor. Una reinserción no puede ser
+borrada por una marca de eliminación antigua. La lectura filtra los
+dots eliminados antes de escoger el valor LWW; la presencia de una clave
+no depende de que su valor sea distinto de `nil`.
+
+Las cuatro regresiones de ORMap incluyen 500 historias válidas de tres
+escritores y cuatro claves (30.000 eventos), contrastadas con un registro
+de eventos independiente, con entrega de instantáneas antiguas, y
+comprobación de las leyes del join. No hay compactación de historial ni
+migración del formato interno anterior. El auxiliar legado `EWSet` no
+es un CRDT observed-remove: no registra dots y las operaciones locales
+no son inflacionarias, por lo que un remove antiguo puede ocultar un add
+posterior. Para conjuntos replicados se debe usar `AWORSet`.
 
 En `MVRegister`, la ausencia de un dot del conjunto de valores vivos, cuando
 ese dot figura en el contexto causal, indica que su escritura se ha sustituido.

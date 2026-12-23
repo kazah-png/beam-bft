@@ -3,8 +3,8 @@ defmodule BeamBft.State.DeltaCRDT do
   Convergence-friendly conflict-free replicated data types (CRDTs) with a
   causal `DotContext`.
 
-  The module implements two delta-state CRDTs whose `join/2` operator is a true
-  join-semilattice meet, i.e. it satisfies for every state `A, B, C`:
+  The CRDT joins compute a least upper bound in their respective state
+  orders. For valid states `A, B, C`, the join laws are:
 
       # Commutativity
       join(A, B) === join(B, A)
@@ -13,10 +13,11 @@ defmodule BeamBft.State.DeltaCRDT do
       # Idempotency
       join(A, A) === A
 
-  These laws (checked algebraically over 500 randomized causal histories in
-  `test/crdt_semilattice_test.exs`) are what allow replicas to merge in any order
-  and converge to a unique least-upper-bound state, which is the foundation for
-  conflict-free edge reads alongside the linearizable consensus path.
+  Randomized tests in `test/crdt_semilattice_test.exs` check those laws;
+  the causal register and map tests also exercise valid single-writer
+  histories with delayed snapshots. The laws allow inflationary updates to
+  converge under merges in any order. The legacy `EWSet` mark helper has
+  a semilattice join but does not have inflationary local updates.
   """
 
   defmodule DotContext do
@@ -221,9 +222,12 @@ defmodule BeamBft.State.DeltaCRDT do
 
   defmodule EWSet do
     @moduledoc """
-    Observed-remove set where `add` re-marks an element (overriding a prior
-    remove): the resolved set is `adds - removes`, merged by set union (a
-    join-semilattice).
+    Legacy element-mark set: local add/remove operations replace the
+    element's mark, and join unions both mark sets. The resolved set is
+    `adds - removes`. The join is a semilattice but the local operations
+    are not inflationary in that order. In particular a stale remove mark
+    can mask a later add again. There are no event dots, so this is not an
+    observed-remove CRDT. Use `AWORSet` for replicated add/remove semantics.
     """
     @type t :: %__MODULE__{adds: MapSet.t(), removes: MapSet.t()}
     defstruct adds: MapSet.new(), removes: MapSet.new()
@@ -416,70 +420,100 @@ defmodule BeamBft.State.DeltaCRDT do
 
   defmodule ORMap do
     @moduledoc """
-    An observed-remove map: an `EWSet` of keys plus a `LWWRegister` per present
-    key. `put/4` re-marks the key and writes its value; `remove/2` deletes the
-    key. The join composes the key set and the per-key registers, so it is a
-    join-semilattice.
+    Add-wins observed-remove map with per-key last-write-wins values.
+
+    A put allocates a fresh dot in the key's LWW register. A remove records
+    only that key's locally observed put dots, including older observations.
+    A concurrent put whose dot was not observed by the remove stays live.
+    The winning value is selected from live observations only, in the same
+    logical timestamp and deterministic tie-break order as `LWWRegister`.
+
+    Registers retain their causal clocks and entries even when a key is
+    absent, so re-insertion allocates a fresh event and delayed snapshots
+    cannot resurrect removed observations. The join unions the per-key
+    removal sets and joins the per-key registers. Replica identifiers must
+    have one writer per key. History is not compacted; the prior key-mark
+    struct representation has no serialized-state migration.
     """
     alias BeamBft.State.DeltaCRDT
+    alias BeamBft.State.DeltaCRDT.LWWRegister
 
     @type t :: %__MODULE__{
-            keys: DeltaCRDT.EWSet.t(),
-            registers: %{term() => DeltaCRDT.LWWRegister.t()}
+            registers: %{term() => LWWRegister.t()},
+            removed: %{term() => MapSet.t()}
           }
 
-    defstruct keys: DeltaCRDT.EWSet.new(), registers: %{}
+    defstruct registers: %{}, removed: %{}
 
     @spec new() :: t()
     def new, do: %__MODULE__{}
 
-    @doc "Writes `value` at `key` (re-marking it) from `replica`."
+    @doc "Writes a new observation at `key` from `replica`."
     @spec put(t(), term(), term(), term()) :: t()
     def put(%__MODULE__{} = m, key, replica, value) do
-      keys = DeltaCRDT.EWSet.add(m.keys, key)
-      reg = Map.get(m.registers, key, DeltaCRDT.LWWRegister.new())
-      reg = DeltaCRDT.LWWRegister.set_value(reg, replica, value)
-      %__MODULE__{m | keys: keys, registers: Map.put(m.registers, key, reg)}
+      reg = Map.get(m.registers, key, LWWRegister.new())
+      reg = LWWRegister.set_value(reg, replica, value)
+      %__MODULE__{m | registers: Map.put(m.registers, key, reg)}
     end
 
-    @doc "Removes `key` from the map."
+    @doc "Removes every locally observed put of `key`; an unseen key is a no-op."
     @spec remove(t(), term()) :: t()
-    def remove(%__MODULE__{} = m, key),
-      do: %__MODULE__{m | keys: DeltaCRDT.EWSet.remove(m.keys, key)}
+    def remove(%__MODULE__{} = m, key) do
+      case Map.fetch(m.registers, key) do
+        :error ->
+          m
 
-    @doc "The resolved value at `key`, or `nil` if absent."
-    @spec get(t(), term()) :: term() | nil
-    def get(%__MODULE__{} = m, key) do
-      if DeltaCRDT.EWSet.member?(m.keys, key) do
-        case Map.get(m.registers, key) do
-          nil -> nil
-          reg -> DeltaCRDT.LWWRegister.value(reg)
-        end
+        {:ok, reg} ->
+          observed = reg.ctx.cloud
+          removed = Map.update(m.removed, key, observed, &MapSet.union(&1, observed))
+          %__MODULE__{m | removed: removed}
       end
     end
 
-    @doc "The resolved map (`%{key => value}`) over present keys."
+    # Filter a transient read view, never drop history or logical time from
+    # the stored register. Presence is independent of the payload (nil is
+    # a legitimate value).
+    defp live_register(m, key, reg) do
+      removed = Map.get(m.removed, key, MapSet.new())
+
+      entries =
+        MapSet.reject(reg.entries, fn {_clock, dot, _value} ->
+          MapSet.member?(removed, dot)
+        end)
+
+      if MapSet.size(entries) == 0, do: nil, else: %{reg | entries: entries}
+    end
+
+    @doc "The resolved live value at `key`, or `nil` if absent."
+    @spec get(t(), term()) :: term() | nil
+    def get(%__MODULE__{} = m, key) do
+      with {:ok, reg} <- Map.fetch(m.registers, key),
+           %LWWRegister{} = live <- live_register(m, key, reg) do
+        LWWRegister.value(live)
+      else
+        _ -> nil
+      end
+    end
+
+    @doc "The resolved map over keys with at least one live put."
     @spec value(t()) :: map()
     def value(%__MODULE__{} = m) do
-      m.registers
-      |> Enum.filter(fn {key, _} -> DeltaCRDT.EWSet.member?(m.keys, key) end)
-      |> Map.new(fn {key, reg} -> {key, DeltaCRDT.LWWRegister.value(reg)} end)
+      Enum.reduce(m.registers, %{}, fn {key, reg}, acc ->
+        case live_register(m, key, reg) do
+          nil -> acc
+          live -> Map.put(acc, key, LWWRegister.value(live))
+        end
+      end)
     end
 
     @spec join(t(), t()) :: t()
     def join(%__MODULE__{} = a, %__MODULE__{} = b) do
-      keys = DeltaCRDT.EWSet.join(a.keys, b.keys)
-
       registers =
-        (Map.keys(a.registers) ++ Map.keys(b.registers))
-        |> Enum.uniq()
-        |> Map.new(fn key ->
-          ra = Map.get(a.registers, key, DeltaCRDT.LWWRegister.new())
-          rb = Map.get(b.registers, key, DeltaCRDT.LWWRegister.new())
-          {key, DeltaCRDT.LWWRegister.join(ra, rb)}
+        Map.merge(a.registers, b.registers, fn _key, ra, rb ->
+          LWWRegister.join(ra, rb)
         end)
 
-      %__MODULE__{keys: keys, registers: registers}
+      %__MODULE__{registers: registers, removed: DeltaCRDT.union_maps(a.removed, b.removed)}
     end
   end
 

@@ -12,6 +12,15 @@ All notable changes to BEAM-BFT are documented here.
   run) instead of hand-maintained, so images stay in sync with the code.
 
 ### Fixed
+- `DeltaCRDT.ORMap`: a removal now records the put dots observed at that
+  key instead of a bare key mark. Last-write-wins resolution considers
+  only live observations: concurrent unseen puts survive, removed
+  higher-clock values cannot win again, and stale removes cannot erase
+  a re-insertion. Four regressions include 500 valid three-writer
+  histories (30,000 events) checked against an independent event ledger.
+  The public functions are unchanged; old serialized key-mark structs
+  have no migration. The legacy `EWSet` helper is documented as a
+  non-inflationary element-mark set, not a replicated observed-remove set.
 - `DeltaCRDT.LWWRegister`: order writes by a Lamport logical timestamp
   before breaking concurrent ties by replica identity. A write after an
   observed write from another replica now wins even when its actor sorts
