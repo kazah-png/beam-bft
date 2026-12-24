@@ -4,6 +4,13 @@ All notable changes to BEAM-BFT are documented here.
 
 ## [Unreleased]
 ### Added
+- `GCounter.increment/3`, `PNCounter.increment/3` and
+  `PNCounter.decrement/3` accept nonnegative integer amounts without
+  repeating unit updates. Zero leaves the entire state unchanged and
+  invalid amounts are rejected. Each nonzero PN update allocates one
+  causal dot; the counter representations and unit APIs are unchanged.
+  Four tests include 500 single-writer histories with delayed snapshots
+  compared to an independent event ledger.
 - Visual SVG diagrams (assets/) shown in the README: the three-phase consensus
   loop, the quorum-intersection safety argument, and the deterministic
   convergence benchmark chart.

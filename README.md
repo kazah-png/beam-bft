@@ -169,6 +169,11 @@ beam-bft/
   stale states. A write replaces all previously observed values, including
   those from other replicas, while unobserved concurrent writes survive.
   Tests verify that late delivery never revives a superseded value.
+- **Weighted counters** accept nonnegative integer amounts in the
+  G-Counter and PN-Counter, with zero a no-op. A nonzero PN update emits
+  one causal dot regardless of its quantity; 500 valid three-writer
+  histories check exact buckets, values and causal contexts against an
+  independent event ledger.
 - **`N=4` (f=1)** and **`N=7` (f=2)** clusters each tolerate an equivocating
   Byzantine proposer: all honest validators commit the *identical* block
   hash-sequence and `state_root`.

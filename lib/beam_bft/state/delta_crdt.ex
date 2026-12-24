@@ -148,6 +148,8 @@ defmodule BeamBft.State.DeltaCRDT do
     `sum(p) - sum(n)`. Concurrent increments on *distinct* replicas sum cleanly
     because each replica only ever mutates its own bucket; the join merges
     per-replica buckets by their maximum (monotonic per replica).
+    Replica identifiers must have a single writer, including for weighted
+    updates. The causal clock counts nonzero update events, not their amounts.
     """
     alias BeamBft.State.DeltaCRDT
     alias BeamBft.State.DeltaCRDT.DotContext
@@ -164,11 +166,36 @@ defmodule BeamBft.State.DeltaCRDT do
     @spec new() :: t()
     def new, do: %__MODULE__{ctx: DotContext.new(), p: %{}, n: %{}}
 
+    @doc "Increments a replica's positive bucket by one."
     @spec increment(t(), term()) :: t()
-    def increment(%__MODULE__{} = c, replica), do: bump(c, :p, replica, +1)
+    def increment(%__MODULE__{} = c, replica), do: increment(c, replica, 1)
 
+    @doc """
+    Increments a replica's positive bucket by a nonnegative integer amount.
+    Zero is an exact no-op; each positive amount allocates one causal dot,
+    regardless of the quantity added.
+    """
+    @spec increment(t(), term(), non_neg_integer()) :: t()
+    def increment(%__MODULE__{} = c, _replica, 0), do: c
+
+    def increment(%__MODULE__{} = c, replica, amount)
+        when is_integer(amount) and amount > 0,
+        do: bump(c, :p, replica, amount)
+
+    @doc "Increments a replica's negative bucket by one."
     @spec decrement(t(), term()) :: t()
-    def decrement(%__MODULE__{} = c, replica), do: bump(c, :n, replica, +1)
+    def decrement(%__MODULE__{} = c, replica), do: decrement(c, replica, 1)
+
+    @doc """
+    Increments a replica's negative bucket by a nonnegative integer amount.
+    Zero is an exact no-op; each positive amount allocates one causal dot.
+    """
+    @spec decrement(t(), term(), non_neg_integer()) :: t()
+    def decrement(%__MODULE__{} = c, _replica, 0), do: c
+
+    def decrement(%__MODULE__{} = c, replica, amount)
+        when is_integer(amount) and amount > 0,
+        do: bump(c, :n, replica, amount)
 
     defp bump(%__MODULE__{} = c, kind, replica, delta) do
       {_dot, ctx} = DotContext.next_dot(c.ctx, replica)
@@ -198,7 +225,8 @@ defmodule BeamBft.State.DeltaCRDT do
     @moduledoc """
     Grow-Only Counter: each replica keeps a monotone per-replica count; the value
     is the sum over replicas. Join merges per-replica counts by their maximum, a
-    join-semilattice (commutative, associative, idempotent).
+    join-semilattice (commutative, associative, idempotent). A replica
+    identifier must have a single writer, including for weighted updates.
     """
     alias BeamBft.State.DeltaCRDT
 
@@ -208,9 +236,17 @@ defmodule BeamBft.State.DeltaCRDT do
     @spec new() :: t()
     def new, do: %__MODULE__{}
 
+    @doc "Increments a replica's bucket by one."
     @spec increment(t(), term()) :: t()
-    def increment(%__MODULE__{counters: c} = g, replica),
-      do: %{g | counters: Map.update(c, replica, 1, &(&1 + 1))}
+    def increment(%__MODULE__{} = g, replica), do: increment(g, replica, 1)
+
+    @doc "Increments a replica's bucket by a nonnegative integer; zero is a no-op."
+    @spec increment(t(), term(), non_neg_integer()) :: t()
+    def increment(%__MODULE__{} = g, _replica, 0), do: g
+
+    def increment(%__MODULE__{counters: c} = g, replica, amount)
+        when is_integer(amount) and amount > 0,
+        do: %{g | counters: Map.update(c, replica, amount, &(&1 + amount))}
 
     @spec value(t()) :: non_neg_integer()
     def value(%__MODULE__{counters: c}), do: c |> Map.values() |> Enum.sum()

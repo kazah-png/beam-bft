@@ -114,6 +114,22 @@ lo comprueba sobre **500 historias causales aleatorizadas** por CRDT.
 La `DotContext` (vector de versiones + nube de dots) da el orden causal y hace
 que el merge converja al mínimo común superior independientemente del orden.
 
+En `GCounter` y `PNCounter`, `increment/3` acepta una cantidad entera no
+negativa; `PNCounter.decrement/3` registra una cantidad en el contador
+negativo. Las variantes `/2` conservan la operación unitaria. Cero es un
+no-op exacto y los valores negativos o no enteros se rechazan. En el
+PN-Counter, cada actualización no nula emite un solo dot, incluso para
+cantidades grandes: el contexto cuenta eventos y los buckets acumulan
+cantidades. El merge mantiene el máximo por réplica de cada bucket, sin
+sumar dos veces una instantánea repetida. Se presupone un escritor único
+por identificador estable; no cambia el formato interno.
+
+Cuatro pruebas comprueban las cantidades grandes, invalidaciones, el no-op
+de cero y 500 historias válidas de tres escritores (30.000 pasos), con
+identificadores distintos `1` y `1.0`, instantáneas anteriores y un registro
+independiente de eventos. Se contrastan valores, buckets, contextos
+causales y las tres leyes del join.
+
 En `LWWRegister`, el contador lógico del registro avanza una unidad sobre
 el máximo observado antes de cada escritura, siguiendo el reloj de
 [Lamport (1978)](https://research.cs.wisc.edu/areas/os/Qual/papers/lamport-clocks.pdf).
