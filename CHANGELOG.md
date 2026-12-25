@@ -4,6 +4,11 @@ All notable changes to BEAM-BFT are documented here.
 
 ## [Unreleased]
 ### Added
+- `AWORSet.clear/1` tombstones all locally observed add dots while
+  retaining causal history and concurrent additions. Four regressions
+  compare 500 valid three-writer histories (30,000 events) to a flat
+  add/remove ledger, including stale snapshots, re-insertion and exact
+  term identities. Existing state fields and join remain unchanged.
 - `GCounter.increment/3`, `PNCounter.increment/3` and
   `PNCounter.decrement/3` accept nonnegative integer amounts without
   repeating unit updates. Zero leaves the entire state unchanged and
@@ -19,6 +24,9 @@ All notable changes to BEAM-BFT are documented here.
   run) instead of hand-maintained, so images stay in sync with the code.
 
 ### Fixed
+- `AWORSet.remove/2` no longer inserts an empty tombstone for an
+  unseen element. A remove of 1,024 unseen elements leaves a new
+  set unchanged; legacy empty tombstones are retained on merge.
 - `DeltaCRDT.ORMap`: a removal now records the put dots observed at that
   key instead of a bare key mark. Last-write-wins resolution considers
   only live observations: concurrent unseen puts survive, removed

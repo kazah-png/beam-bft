@@ -105,11 +105,21 @@ lo comprueba sobre **500 historias causales aleatorizadas** por CRDT.
 
 | CRDT | Descripción | Regla de resolución |
 |---|---|---|
-| `AWORSet` | Observed-Remove add-wins | Un add concurrente gana al remove concurrente (dot en la nube del contexto) |
+| `AWORSet` | Observed-Remove add-wins | Un add no observado gana al remove o clear concurrente; los dots observados se conservan |
 | `PNCounter` | Contador positivo-negativo | `Σ p − Σ n`; merge por máximo por réplica |
 | `LWWRegister` | Última escritura gana | Mayor timestamp lógico; desempate determinista por identificador de réplica |
 | `MVRegister` | Multi-valor | Sustituye todas las escrituras observadas; conserva las concurrentes no observadas |
 | `ORMap` | Mapa observado-remove, add-wins | Elimina los dots observados por clave; resuelve por LWW solo entre escrituras vivas |
+
+`AWORSet.clear/1` elimina todas las incorporaciones observadas sin
+reiniciar el contexto causal. Los snapshots atrasados no reviven dots
+eliminados; las incorporaciones concurrentes no observadas sobreviven,
+incluso para un elemento con el mismo valor. Eliminar un elemento nunca
+observado no crea una marca vacía. Se conserva la representación del
+estado y no se compacta el historial. Cuatro regresiones verifican
+30.000 pasos de 500 historias válidas de tres escritores contra un
+registro plano independiente, además de reinserción, identidad exacta
+de términos y marcas vacías heredadas.
 
 La `DotContext` (vector de versiones + nube de dots) da el orden causal y hace
 que el merge converja al mínimo común superior independientemente del orden.

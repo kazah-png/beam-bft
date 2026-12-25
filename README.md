@@ -169,6 +169,12 @@ beam-bft/
   stale states. A write replaces all previously observed values, including
   those from other replicas, while unobserved concurrent writes survive.
   Tests verify that late delivery never revives a superseded value.
+- **Observed set clearing** in `AWORSet.clear/1` removes only locally
+  observed additions, retaining the causal history so delayed snapshots
+  cannot bring them back and concurrent additions still win. Removing
+  unseen elements creates no empty tombstones. An independent flat
+  event ledger checks 500 three-writer histories with delayed snapshots,
+  exact term identities, repeated clears and re-insertion.
 - **Weighted counters** accept nonnegative integer amounts in the
   G-Counter and PN-Counter, with zero a no-op. A nonzero PN update emits
   one causal dot regardless of its quantity; 500 valid three-writer

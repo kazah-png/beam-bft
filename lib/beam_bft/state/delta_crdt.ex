@@ -76,8 +76,11 @@ defmodule BeamBft.State.DeltaCRDT do
     State: per-element maps of add-dots (`adds`) and removal-tombstones
     (`removes`). An element is present iff it has at least one add-dot that is
     not tombstoned. A remove only tombstones dots already observed locally, so a
-    *concurrent* add (whose dot appears in neither context) always wins — hence
-    'add-wins'. This resolves concurrent add/remove anomalies without timestamps.
+    *concurrent* add (whose dot was not observed by the remover) always wins —
+    hence 'add-wins'. Replica identifiers must have a single writer.
+    Whole-set clearing follows the same observed-remove rule: it tombstones
+    known additions without resetting the context or losing concurrent adds.
+    History is retained and is not compacted.
     """
     alias BeamBft.State.DeltaCRDT
     alias BeamBft.State.DeltaCRDT.DotContext
@@ -102,12 +105,27 @@ defmodule BeamBft.State.DeltaCRDT do
       %__MODULE__{set | ctx: ctx, adds: adds}
     end
 
-    @doc "Observed-remove: tombstones all locally observed dots for `element`."
+    @doc "Tombstones locally observed dots; removing an unseen element is a no-op."
     @spec remove(t(), term()) :: t()
     def remove(%__MODULE__{} = set, element) do
       observed = Map.get(set.adds, element, MapSet.new())
-      removes = Map.update(set.removes, element, observed, &MapSet.union(&1, observed))
-      %__MODULE__{set | removes: removes}
+
+      if MapSet.size(observed) == 0 do
+        set
+      else
+        removes = Map.update(set.removes, element, observed, &MapSet.union(&1, observed))
+        %__MODULE__{set | removes: removes}
+      end
+    end
+
+    @doc """
+    Clears all locally observed elements without resetting causal history.
+    Concurrent, unobserved additions survive a later join, and delayed
+    snapshots cannot resurrect cleared dots. Clearing an empty set is a no-op.
+    """
+    @spec clear(t()) :: t()
+    def clear(%__MODULE__{} = set) do
+      Enum.reduce(Map.keys(set.adds), set, &remove(&2, &1))
     end
 
     @spec member?(t(), term()) :: boolean()
