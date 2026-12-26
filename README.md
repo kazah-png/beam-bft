@@ -14,7 +14,9 @@ consensus or database libraries**.
   LWW-Register, MV-Register, LWW-Map and OR-Map, all verified as
   join-semilattices, for conflict-free edge reads. LWW registers use logical
   timestamps, not replica-name priority or wall-clock time; the per-key
-  registers in LWW-Map and OR-Map inherit that ordering.
+  registers in LWW-Map and OR-Map inherit that ordering. OR-Map supports
+  observed clearing without losing concurrent puts, and `fetch/2` distinguishes
+  a missing key from a live `nil` value.
 - **Crash recovery** — replay the CRC32 write-ahead log to rebuild committed
   state deterministically (the OTP cluster persists per-node WALs via `wal_dir`
   and auto-recovers on restart).

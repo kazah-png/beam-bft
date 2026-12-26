@@ -167,12 +167,18 @@ no observada por la eliminación sigue viva aunque los registros
 eliminados tuviesen un reloj lógico mayor. Una reinserción no puede ser
 borrada por una marca de eliminación antigua. La lectura filtra los
 dots eliminados antes de escoger el valor LWW; la presencia de una clave
-no depende de que su valor sea distinto de `nil`.
+no depende de que su valor sea distinto de `nil`. `fetch/2` devuelve
+`{:ok, valor}` para una clave viva (también si vale `nil`) y `:error`
+si está ausente; `get/2` mantiene su resultado anterior. `clear/1`
+aplica la eliminación observada a todas las claves conocidas sin
+reiniciar sus registros: sobreviven las escrituras concurrentes no
+observadas y no resucitan las eliminadas al recibir copias antiguas.
 
-Las cuatro regresiones de ORMap incluyen 500 historias válidas de tres
+Las seis regresiones de ORMap incluyen 500 historias válidas de tres
 escritores y cuatro claves (30.000 eventos), contrastadas con un registro
-de eventos independiente, con entrega de instantáneas antiguas, y
-comprobación de las leyes del join. No hay compactación de historial ni
+de eventos independiente, con borrado completo, claves de identidad
+exacta (1 y 1.0), entrega de instantáneas antiguas y comprobación de las
+leyes del join. No hay compactación de historial ni
 migración del formato interno anterior. El auxiliar legado `EWSet` no
 es un CRDT observed-remove: no registra dots y las operaciones locales
 no son inflacionarias, por lo que un remove antiguo puede ocultar un add

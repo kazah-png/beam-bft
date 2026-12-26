@@ -4,6 +4,12 @@ All notable changes to BEAM-BFT are documented here.
 
 ## [Unreleased]
 ### Added
+- `ORMap.clear/1` removes locally observed puts at every known key
+  without resetting register histories. `ORMap.fetch/2` distinguishes a
+  live `nil` payload from an absent key; `get/2` retains its existing
+  behavior. Six OR-Map regressions include 500 three-writer histories
+  (30,000 events), whole-map clears, delayed snapshots, and distinct
+  integer and float keys. The state representation and join are unchanged.
 - `AWORSet.clear/1` tombstones all locally observed add dots while
   retaining causal history and concurrent additions. Four regressions
   compare 500 valid three-writer histories (30,000 events) to a flat

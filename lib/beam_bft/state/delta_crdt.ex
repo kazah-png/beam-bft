@@ -479,6 +479,7 @@ defmodule BeamBft.State.DeltaCRDT do
     A put allocates a fresh dot in the key's LWW register. A remove records
     only that key's locally observed put dots, including older observations.
     A concurrent put whose dot was not observed by the remove stays live.
+    Clearing the map applies that same removal to every observed key.
     The winning value is selected from live observations only, in the same
     logical timestamp and deterministic tie-break order as `LWWRegister`.
 
@@ -524,6 +525,15 @@ defmodule BeamBft.State.DeltaCRDT do
       end
     end
 
+    @doc """
+    Clears all locally observed puts without resetting the per-key histories.
+    Concurrent, unobserved puts survive, including puts at existing keys.
+    """
+    @spec clear(t()) :: t()
+    def clear(%__MODULE__{} = m) do
+      Enum.reduce(Map.keys(m.registers), m, &remove(&2, &1))
+    end
+
     # Filter a transient read view, never drop history or logical time from
     # the stored register. Presence is independent of the payload (nil is
     # a legitimate value).
@@ -538,14 +548,23 @@ defmodule BeamBft.State.DeltaCRDT do
       if MapSet.size(entries) == 0, do: nil, else: %{reg | entries: entries}
     end
 
-    @doc "The resolved live value at `key`, or `nil` if absent."
-    @spec get(t(), term()) :: term() | nil
-    def get(%__MODULE__{} = m, key) do
+    @doc "Returns `{:ok, value}` for a live key (including `nil`), or `:error` if absent."
+    @spec fetch(t(), term()) :: {:ok, term()} | :error
+    def fetch(%__MODULE__{} = m, key) do
       with {:ok, reg} <- Map.fetch(m.registers, key),
            %LWWRegister{} = live <- live_register(m, key, reg) do
-        LWWRegister.value(live)
+        {:ok, LWWRegister.value(live)}
       else
-        _ -> nil
+        _ -> :error
+      end
+    end
+
+    @doc "The resolved live value at `key`, or `nil` if absent. Use fetch to distinguish them."
+    @spec get(t(), term()) :: term() | nil
+    def get(%__MODULE__{} = m, key) do
+      case fetch(m, key) do
+        {:ok, value} -> value
+        :error -> nil
       end
     end
 
