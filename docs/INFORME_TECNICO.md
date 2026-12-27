@@ -158,6 +158,17 @@ un modelo independiente; incluyen la llegada de instantáneas antiguas.
 El conjunto de observaciones sigue sin compactarse y la representación
 interna de registros anterior no tiene migración de formato.
 
+La consulta `LWWRegister.fetch/1` devuelve `{:ok, valor}` si existe
+una escritura ganadora, incluido `nil` o `false`, y `:error` si no
+se ha escrito. `LWWMap.fetch/2` distingue del mismo modo la presencia
+de una clave y su valor, con la identidad exacta de términos de Elixir.
+Las interfaces previas `value/1` y `get/2` conservan su resultado:
+`nil` por ausencia o cuando el valor resuelto es `nil`. Las cinco
+regresiones comprueban empates concurrentes, instantáneas atrasadas y
+500 historias válidas de tres escritores (30.000 eventos), contrastadas
+con un modelo por clave que conserva únicamente la observación ganadora.
+No se modifica el estado ni el orden del join.
+
 En `ORMap`, cada clave conserva un registro LWW y un conjunto de dots
 eliminados. La operación `put/4` crea un dot nuevo; `remove/2` registra
 todos los que conoce en esa clave (ninguno si no la ha visto). El merge

@@ -4,6 +4,13 @@ All notable changes to BEAM-BFT are documented here.
 
 ## [Unreleased]
 ### Added
+- `LWWRegister.fetch/1` and `LWWMap.fetch/2` return
+  `{:ok, value}` (including nil and false) or `:error` for unwritten
+  registers and absent keys. Legacy `value/1` and `get/2` retain their
+  results. Five regressions include 500 three-writer histories
+  (30,000 events), exact term keys, concurrent ties, and delayed
+  snapshots checked against an independent per-key winning-value model.
+  No state representation or join changes.
 - `ORMap.clear/1` removes locally observed puts at every known key
   without resetting register histories. `ORMap.fetch/2` distinguishes a
   live `nil` payload from an absent key; `get/2` retains its existing

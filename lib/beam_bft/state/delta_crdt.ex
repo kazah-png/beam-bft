@@ -326,6 +326,7 @@ defmodule BeamBft.State.DeltaCRDT do
     Replica identifiers must be stable terms with one writer per identifier.
     The join takes the maximum logical clock, unions the observations and
     joins the causal context; each component is a join-semilattice.
+    Fetch distinguishes an unwritten register from a winning nil payload.
     """
     alias BeamBft.State.DeltaCRDT.DotContext
 
@@ -343,12 +344,21 @@ defmodule BeamBft.State.DeltaCRDT do
       %__MODULE__{r | ctx: ctx, clock: clock, entries: MapSet.put(r.entries, {clock, dot, value})}
     end
 
-    @doc "The winning value in logical timestamp order, or `nil` before the first write."
+    @doc "Returns `{:ok, value}` for the winning write (including `nil`), or `:error` if unwritten."
+    @spec fetch(t()) :: {:ok, term()} | :error
+    def fetch(%__MODULE__{} = r) do
+      case Enum.max_by(r.entries, &entry_order/1, fn -> nil end) do
+        nil -> :error
+        {_clock, _dot, value} -> {:ok, value}
+      end
+    end
+
+    @doc "The winning value, or `nil` if unwritten. Use fetch to distinguish them."
     @spec value(t()) :: term() | nil
     def value(%__MODULE__{} = r) do
-      case Enum.max_by(r.entries, &entry_order/1, fn -> nil end) do
-        nil -> nil
-        {_clock, _dot, value} -> value
+      case fetch(r) do
+        {:ok, value} -> value
+        :error -> nil
       end
     end
 
@@ -424,7 +434,8 @@ defmodule BeamBft.State.DeltaCRDT do
     A compositional CRDT: a map from keys to `LWWRegister` values. Each key is an
     independent last-write-wins register, so the join runs per-key (a
     join-semilattice, since each `LWWRegister` is one). Useful for conflict-free
-    edge reads of a record by field.
+    edge reads of a record by field. Fetch distinguishes absent keys from
+    stored nil payloads, using the same read resolution as get and value.
     """
     alias BeamBft.State.DeltaCRDT
 
@@ -442,12 +453,21 @@ defmodule BeamBft.State.DeltaCRDT do
       %__MODULE__{m | registers: Map.put(m.registers, key, reg)}
     end
 
-    @doc "Returns the resolved value for `key`, or `nil` if absent."
+    @doc "Returns `{:ok, value}` for a present key (including `nil`), or `:error` if absent."
+    @spec fetch(t(), term()) :: {:ok, term()} | :error
+    def fetch(%__MODULE__{} = m, key) do
+      case Map.fetch(m.registers, key) do
+        {:ok, reg} -> {:ok, DeltaCRDT.LWWRegister.value(reg)}
+        :error -> :error
+      end
+    end
+
+    @doc "Returns the value for `key`, or `nil` if absent. Use fetch to distinguish them."
     @spec get(t(), term()) :: term() | nil
     def get(%__MODULE__{} = m, key) do
-      case Map.get(m.registers, key) do
-        nil -> nil
-        reg -> DeltaCRDT.LWWRegister.value(reg)
+      case fetch(m, key) do
+        {:ok, value} -> value
+        :error -> nil
       end
     end
 
