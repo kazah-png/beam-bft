@@ -173,6 +173,12 @@ beam-bft/
   stale states. A write replaces all previously observed values, including
   those from other replicas, while unobserved concurrent writes survive.
   Tests verify that late delivery never revives a superseded value.
+- **Observed register clearing** with `MVRegister.clear/1` empties the
+  live set but preserves the causal context, so delayed snapshots cannot
+  resurrect observed writes and unseen concurrent writes survive (even
+  with identical payloads). Five regressions compare 500 three-writer
+  histories (30,000 events) to an independent write/discard ledger,
+  including exact term identities and re-insertion without recycled dots.
 - **Observed set clearing** in `AWORSet.clear/1` removes only locally
   observed additions, retaining the causal history so delayed snapshots
   cannot bring them back and concurrent additions still win. Removing

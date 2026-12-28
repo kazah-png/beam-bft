@@ -4,6 +4,11 @@ All notable changes to BEAM-BFT are documented here.
 
 ## [Unreleased]
 ### Added
+- `MVRegister.clear/1` discards every observed live value while retaining
+  the causal context and leaving concurrent unseen writes intact. Five
+  regressions include 500 three-writer histories (30,000 events) against
+  a flat write/discard ledger, stale snapshots, equal payloads, exact
+  numeric identities and re-insertion. No new state fields or join changes.
 - `LWWRegister.fetch/1` and `LWWMap.fetch/2` return
   `{:ok, value}` (including nil and false) or `:error` for unwritten
   registers and absent keys. Legacy `value/1` and `get/2` retain their

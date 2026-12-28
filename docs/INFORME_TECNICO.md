@@ -108,7 +108,7 @@ lo comprueba sobre **500 historias causales aleatorizadas** por CRDT.
 | `AWORSet` | Observed-Remove add-wins | Un add no observado gana al remove o clear concurrente; los dots observados se conservan |
 | `PNCounter` | Contador positivo-negativo | `Σ p − Σ n`; merge por máximo por réplica |
 | `LWWRegister` | Última escritura gana | Mayor timestamp lógico; desempate determinista por identificador de réplica |
-| `MVRegister` | Multi-valor | Sustituye todas las escrituras observadas; conserva las concurrentes no observadas |
+| `MVRegister` | Multi-valor | Sustituye o vacía las escrituras observadas; conserva las concurrentes no observadas |
 | `ORMap` | Mapa observado-remove, add-wins | Elimina los dots observados por clave; resuelve por LWW solo entre escrituras vivas |
 
 `AWORSet.clear/1` elimina todas las incorporaciones observadas sin
@@ -201,7 +201,14 @@ El merge conserva las entradas vivas comunes y las entradas que el otro contexto
 aún no conoce. Así, recibir una copia antigua no resucita un valor reemplazado.
 Los identificadores de réplica pertenecen a escritores únicos. Se comprueba
 esta regla con tres réplicas, 500 historias que intercambian copias antiguas y
-casos dirigidos de resolución de escrituras concurrentes. El modelo conserva la
+casos dirigidos de resolución de escrituras concurrentes. La operación
+`MVRegister.clear/1` vacía el conjunto vivo manteniendo intacto el contexto;
+no asigna un dot ni escribe un valor especial. Conserva las escrituras
+concurrentes que aún no se han observado, aunque tengan el mismo contenido,
+y evita reutilizar dots tras una escritura posterior. Cinco regresiones
+comparan 500 historias de tres escritores (30.000 eventos) con un registro
+independiente de escrituras y descartes observados, incluida la identidad
+exacta de términos. El modelo conserva la
 nube completa de dots; no introduce compactación ni un nuevo protocolo de
 sincronización. Referencia: Almeida, Shoker y Baquero,
 [Delta State Replicated Data Types](https://arxiv.org/abs/1603.01529).

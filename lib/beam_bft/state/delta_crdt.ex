@@ -382,7 +382,8 @@ defmodule BeamBft.State.DeltaCRDT do
     @moduledoc """
     Multi-Value Register: a write supersedes every value observed by the
     writer, regardless of which replica produced it. Concurrent, unobserved
-    writes survive a join.
+    writes survive a join. Clearing removes all locally observed values
+    without introducing a value or discarding causal history.
 
     Each entry is paired with its unique event dot. The causal context retains
     observed dots even after their values are removed. A dot present in the
@@ -404,6 +405,10 @@ defmodule BeamBft.State.DeltaCRDT do
       {dot, ctx} = DotContext.next_dot(r.ctx, replica)
       %__MODULE__{ctx: ctx, values: MapSet.new([{dot, value}])}
     end
+
+    @doc "Clears all observed values, preserving the context and unobserved concurrent writes."
+    @spec clear(t()) :: t()
+    def clear(%__MODULE__{} = r), do: %__MODULE__{r | values: MapSet.new()}
 
     @doc "The set of live, maximally-concurrent values."
     @spec value(t()) :: MapSet.t()
