@@ -4,6 +4,12 @@ All notable changes to BEAM-BFT are documented here.
 
 ## [Unreleased]
 ### Added
+- `RWSet` implements a causal remove-wins set using one multi-value
+  register per element. Unseen removals mask concurrent additions,
+  while an add observing every outstanding remove restores membership.
+  Five regressions compare 500 three-writer histories (30,000 events)
+  to an independent mark/discard ledger and verify exact keys, stale
+  snapshots and generic join. Existing CRDT representations are unchanged.
 - `MVRegister.clear/1` discards every observed live value while retaining
   the causal context and leaving concurrent unseen writes intact. Five
   regressions include 500 three-writer histories (30,000 events) against

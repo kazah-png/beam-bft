@@ -434,6 +434,66 @@ defmodule BeamBft.State.DeltaCRDT do
     end
   end
 
+  defmodule RWSet do
+    @moduledoc """
+    Remove-wins causal set composed from independent multi-value registers.
+
+    Each element owns a register of add/remove marks. An update discards the
+    marks it has observed and writes a fresh one. Concurrent unobserved marks
+    survive; an element is present only when its live marks are all adds.
+    Even removing an unseen element records a mark, so a concurrent add loses.
+    An add that observes every outstanding remove can make the element present
+    again. Delayed snapshots cannot resurrect superseded marks.
+
+    Dot sequences are scoped to each element's register; replica identifiers
+    have a single writer. Histories are retained, not compacted. No changes
+    to the existing add-wins set or legacy mark helper are required.
+    """
+    alias BeamBft.State.DeltaCRDT.MVRegister
+
+    @type t :: %__MODULE__{entries: %{term() => MVRegister.t()}}
+    defstruct entries: %{}
+
+    @spec new() :: t()
+    def new, do: %__MODULE__{}
+
+    @doc "Adds an element, superseding all its locally observed marks."
+    @spec add(t(), term(), term()) :: t()
+    def add(%__MODULE__{} = set, replica, element), do: write(set, replica, element, :add)
+
+    @doc "Removes an element, including recording a mark for an unseen element."
+    @spec remove(t(), term(), term()) :: t()
+    def remove(%__MODULE__{} = set, replica, element), do: write(set, replica, element, :remove)
+
+    @spec member?(t(), term()) :: boolean()
+    def member?(%__MODULE__{entries: entries}, element) do
+      case Map.fetch(entries, element) do
+        {:ok, register} -> MVRegister.value(register) === MapSet.new([:add])
+        :error -> false
+      end
+    end
+
+    @spec elements(t()) :: MapSet.t()
+    def elements(%__MODULE__{} = set) do
+      set.entries
+      |> Map.keys()
+      |> MapSet.new()
+      |> MapSet.filter(&member?(set, &1))
+    end
+
+    @spec join(t(), t()) :: t()
+    def join(%__MODULE__{} = a, %__MODULE__{} = b) do
+      %__MODULE__{
+        entries: Map.merge(a.entries, b.entries, fn _, x, y -> MVRegister.join(x, y) end)
+      }
+    end
+
+    defp write(%__MODULE__{entries: entries} = set, replica, element, mark) do
+      register = Map.get(entries, element, MVRegister.new())
+      %{set | entries: Map.put(entries, element, MVRegister.write(register, replica, mark))}
+    end
+  end
+
   defmodule LWWMap do
     @moduledoc """
     A compositional CRDT: a map from keys to `LWWRegister` values. Each key is an
@@ -624,6 +684,7 @@ defmodule BeamBft.State.DeltaCRDT do
           | EWSet.t()
           | LWWRegister.t()
           | MVRegister.t()
+          | RWSet.t()
           | LWWMap.t()
           | ORMap.t(),
           DotContext.t()
@@ -633,6 +694,7 @@ defmodule BeamBft.State.DeltaCRDT do
           | EWSet.t()
           | LWWRegister.t()
           | MVRegister.t()
+          | RWSet.t()
           | LWWMap.t()
           | ORMap.t()
         ) :: term()
@@ -643,6 +705,7 @@ defmodule BeamBft.State.DeltaCRDT do
   def join(%EWSet{} = a, %EWSet{} = b), do: EWSet.join(a, b)
   def join(%LWWRegister{} = a, %LWWRegister{} = b), do: LWWRegister.join(a, b)
   def join(%MVRegister{} = a, %MVRegister{} = b), do: MVRegister.join(a, b)
+  def join(%RWSet{} = a, %RWSet{} = b), do: RWSet.join(a, b)
   def join(%LWWMap{} = a, %LWWMap{} = b), do: LWWMap.join(a, b)
   def join(%ORMap{} = a, %ORMap{} = b), do: ORMap.join(a, b)
 

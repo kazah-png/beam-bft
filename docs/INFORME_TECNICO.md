@@ -193,7 +193,23 @@ leyes del join. No hay compactación de historial ni
 migración del formato interno anterior. El auxiliar legado `EWSet` no
 es un CRDT observed-remove: no registra dots y las operaciones locales
 no son inflacionarias, por lo que un remove antiguo puede ocultar un add
-posterior. Para conjuntos replicados se debe usar `AWORSet`.
+posterior. Para conjuntos replicados se debe usar `AWORSet` (gana el add
+concurrente) o `RWSet` (gana el remove concurrente).
+
+El conjunto causal `RWSet` compone un `MVRegister` independiente por
+elemento. Cada add o remove escribe una marca nueva y sustituye las
+marcas observadas; las marcas concurrentes no observadas sobreviven
+al join. Un elemento está presente si su conjunto de marcas vivas
+contiene únicamente add. Eliminar un elemento aun no observado crea
+una marca remove, que oculta un add concurrente. Un add posterior que
+observe todas las marcas remove pendientes recupera la pertenencia,
+sin que instantáneas antiguas puedan resucitar marcas sustituidas.
+Los índices de dot se mantienen por elemento y los identificadores
+de réplica tienen escritor único; el historial no se compacta.
+Cinco regresiones contrastan 500 historias de tres escritores
+(30.000 eventos) con un registro plano independiente de marcas y
+descartes observados, claves de identidad exacta y leyes del join.
+La representación y el comportamiento de los otros conjuntos no cambian.
 
 En `MVRegister`, la ausencia de un dot del conjunto de valores vivos, cuando
 ese dot figura en el contexto causal, indica que su escritura se ha sustituido.

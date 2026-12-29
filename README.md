@@ -179,6 +179,13 @@ beam-bft/
   with identical payloads). Five regressions compare 500 three-writer
   histories (30,000 events) to an independent write/discard ledger,
   including exact term identities and re-insertion without recycled dots.
+- **Causal remove-wins sets** with `RWSet` use an independent multi-value
+  register per element. A remove (even of an unseen element) wins against
+  concurrent adds; an add that observes every outstanding remove restores
+  membership. Late snapshots do not revive superseded marks. Five
+  regressions compare 500 three-writer histories (30,000 events) to a flat
+  mark/discard ledger with exact term keys and delayed delivery. For
+  concurrent add-wins semantics the existing `AWORSet` is unchanged.
 - **Observed set clearing** in `AWORSet.clear/1` removes only locally
   observed additions, retaining the causal history so delayed snapshots
   cannot bring them back and concurrent additions still win. Removing
