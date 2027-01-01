@@ -186,6 +186,13 @@ beam-bft/
   regressions compare 500 three-writer histories (30,000 events) to a flat
   mark/discard ledger with exact term keys and delayed delivery. For
   concurrent add-wins semantics the existing `AWORSet` is unchanged.
+- **Remove-wins clearing** with `RWSet.clear(set, replica)` writes a
+  fresh remove mark at every known key, even already absent keys with
+  history. Concurrent add marks at those keys lose; wholly unseen keys
+  remain independent. Later adds that observe all clear marks restore
+  membership. Four regressions include 500 additional three-writer
+  histories (30,000 events), exact term identities and stale snapshots;
+  no state representation or join changes.
 - **Observed set clearing** in `AWORSet.clear/1` removes only locally
   observed additions, retaining the causal history so delayed snapshots
   cannot bring them back and concurrent additions still win. Removing

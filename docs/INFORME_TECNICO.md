@@ -211,6 +211,18 @@ Cinco regresiones contrastan 500 historias de tres escritores
 descartes observados, claves de identidad exacta y leyes del join.
 La representación y el comportamiento de los otros conjuntos no cambian.
 
+`RWSet.clear(set, replica)` escribe una nueva marca remove en cada
+clave conocida localmente, incluso las ya ausentes cuyo historial
+sigue almacenado. Las adiciones concurrentes para esas claves pierden;
+las claves completamente desconocidas no se ven afectadas. Una adición
+posterior que observe todas las marcas pendientes restaura la pertenencia.
+Cada borrado crea un dot por clave conocida; sin historial no crea ninguno.
+Cuatro pruebas adicionales incluyen 500 historias válidas de tres
+escritores (30.000 eventos), contrastadas con un registro independiente
+de marcas y descartes y con las leyes del join. No se modifica la
+representación ni el protocolo de consenso.
+
+
 En `MVRegister`, la ausencia de un dot del conjunto de valores vivos, cuando
 ese dot figura en el contexto causal, indica que su escritura se ha sustituido.
 El merge conserva las entradas vivas comunes y las entradas que el otro contexto

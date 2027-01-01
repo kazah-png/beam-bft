@@ -4,6 +4,13 @@ All notable changes to BEAM-BFT are documented here.
 
 ## [Unreleased]
 ### Added
+- `RWSet.clear/2` writes one fresh causal remove mark at every known
+  key, including absent keys with retained history. Concurrent adds
+  at those keys lose, while wholly unseen keys remain independent.
+  Repeated clears allocate new marks, and later observed adds restore
+  membership. Four regressions include 500 three-writer histories
+  (30,000 events) checked against an independent event/discard ledger;
+  representation and join remain unchanged.
 - `RWSet` implements a causal remove-wins set using one multi-value
   register per element. Unseen removals mask concurrent additions,
   while an add observing every outstanding remove restores membership.

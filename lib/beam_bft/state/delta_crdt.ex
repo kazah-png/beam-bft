@@ -445,6 +445,10 @@ defmodule BeamBft.State.DeltaCRDT do
     An add that observes every outstanding remove can make the element present
     again. Delayed snapshots cannot resurrect superseded marks.
 
+    Whole-set clearing writes a fresh remove mark at every known element,
+    including an already absent element with retained history. Concurrent
+    additions at those elements lose; wholly unseen keys remain independent.
+
     Dot sequences are scoped to each element's register; replica identifiers
     have a single writer. Histories are retained, not compacted. No changes
     to the existing add-wins set or legacy mark helper are required.
@@ -464,6 +468,22 @@ defmodule BeamBft.State.DeltaCRDT do
     @doc "Removes an element, including recording a mark for an unseen element."
     @spec remove(t(), term(), term()) :: t()
     def remove(%__MODULE__{} = set, replica, element), do: write(set, replica, element, :remove)
+
+    @doc """
+    Writes a fresh remove mark at each locally known element, retaining its
+    causal history. A concurrent add at a known key is masked, even if the
+    key was already absent at clear time. A wholly unseen key is unaffected.
+    Empty history is an exact no-op; clearing known keys allocates new marks.
+    """
+    @spec clear(t(), term()) :: t()
+    def clear(%__MODULE__{entries: entries} = set, replica) do
+      entries =
+        Map.new(entries, fn {key, register} ->
+          {key, MVRegister.write(register, replica, :remove)}
+        end)
+
+      %{set | entries: entries}
+    end
 
     @spec member?(t(), term()) :: boolean()
     def member?(%__MODULE__{entries: entries}, element) do
